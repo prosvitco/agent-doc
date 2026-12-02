@@ -68,6 +68,19 @@ export const docTypes = {
     blurb: "Open decisions that block work, each with the options and their costs.",
     status: { open: "blocks work", resolved: "decided — a note records the decision" },
   },
+  ticket: {
+    heading: "Tickets",
+    blurb: "A client's request, one feedback of a tracker (Usersnap). Its title starts with the ref, `Usersnap #<n>`; where the Elementor engine builds the site it keeps the status from the changes made for the ticket.",
+    status: {
+      open: "no change made for it yet",
+      "in-progress": "a change is recorded for it and not yet accepted",
+      done: "every change that carries it is accepted",
+      covered: "the build already draws it, or another ticket's change did",
+      "no-request": "a test or a ticket that asks for nothing",
+      waiting: "on the client or an asset",
+      superseded: "a later ticket or decision replaced it",
+    },
+  },
   note: {
     heading: "Notes",
     blurb: "Append-only record: comment, status, measurement, decision, difference, rejection.",

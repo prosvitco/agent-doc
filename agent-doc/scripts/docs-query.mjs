@@ -1,7 +1,6 @@
 // scripts/docs-query.mjs — query the derived index. Rebuilds it first, always,
 // so the answer cannot be stale: the DB is a cache of the JSON, never a source.
-import { DatabaseSync } from "node:sqlite";
-import { build, DB_PATH } from "./docs-db.mjs";
+import { build } from "./docs-db.mjs";
 
 const CANNED = {
   "--open": `SELECT r.id, r.priority, group_concat(t.value) AS areas, r.title
@@ -21,14 +20,13 @@ const CANNED = {
                 WHERE id NOT IN (SELECT "from" FROM link UNION SELECT "to" FROM link)`,
 };
 
-build();
+const { db } = build();
 const arg = process.argv[2];
 const sql = CANNED[arg] ?? arg;
 if (!sql) {
   console.log("usage: npm run docs:query \"<SQL>\"   |   " + Object.keys(CANNED).join(" | "));
   process.exit(0);
 }
-const db = new DatabaseSync(DB_PATH, { readOnly: true });
 const rows = db.prepare(sql).all();
 if (!rows.length) {
   console.log("(no rows)");

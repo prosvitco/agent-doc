@@ -53,7 +53,9 @@ function undurableFiles() {
   }
   if (!files.length) return [];
 
-  const ignored = git(["check-ignore", "--no-index", "--stdin"], files.join("\n"));
+  // Pass paths as arguments: this also avoids runtimes where a synchronous
+  // child process can leave `git check-ignore --stdin` waiting for EOF.
+  const ignored = git(["check-ignore", "--no-index", "--", ...files]);
   if (ignored === null || !ignored.trim()) return [];
 
   const listed = git(["ls-files", "--", "."]) ?? "";

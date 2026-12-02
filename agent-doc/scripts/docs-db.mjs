@@ -3,7 +3,7 @@
 // Builds a SQLite index from the JSON model, and runs queries against it.
 //
 // THE DB IS DERIVED, NEVER THE SOURCE. It is rebuilt from `docs/data/**` on
-// every run and is gitignored. That split is the whole point:
+// every run, in memory. That split is the whole point:
 //
 //   JSON in git   diffable, blameable, mergeable, reviewable — and the reasoning
 //                 in `reports/` stays prose rather than an escaped string
@@ -15,20 +15,15 @@
 // why something was rejected and when. Derived, it costs nothing: if it is ever
 // wrong, delete it and rebuild.
 //
-//   npm run docs:db                       rebuild
 //   npm run docs:query "SELECT …"         run SQL
 //   npm run docs:query -- --open          open questions, a canned query
 //
 // Uses node:sqlite — built in, no dependency.
 
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
 
 import { areas, carriesEntries, docTypes, linkRels, noteTypes, priorities } from "../docs/taxonomy.mjs";
-import { DOCS, load, summaryOf } from "./docs-lib.mjs";
-
-export const DB_PATH = join(DOCS, "data", ".docs.db");
+import { load, summaryOf } from "./docs-lib.mjs";
 
 const SCHEMA = `
 CREATE TABLE doc_type    (name TEXT PRIMARY KEY);
@@ -84,6 +79,10 @@ CREATE INDEX link_to ON link("to", rel);
 CREATE INDEX res_parent ON resource(parent_id);
 `;
 
+// The index lives in memory, one per process: no file, no journal, no fsync per
+// row, and so nothing for a second docs command to collide with. A file index
+// at a fixed path took minutes to build here (every INSERT its own synced
+// transaction) and left `.docs.db-journal` in `git status` while it ran.
 export function build() {
   const { byId, links, tags, problems } = load();
   if (problems.length) {
@@ -92,9 +91,7 @@ export function build() {
     process.exit(1);
   }
 
-  if (existsSync(DB_PATH)) rmSync(DB_PATH);
-  mkdirSync(dirname(DB_PATH), { recursive: true });
-  const db = new DatabaseSync(DB_PATH);
+  const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
 
@@ -143,8 +140,7 @@ export function build() {
         typeof e.value === "number" ? e.value : null));
   }
 
-  db.close();
-  return { resources: byId.size, links: links.length, tags: tags.length };
+  return { db, resources: byId.size, links: links.length, tags: tags.length };
 }
 
 /** Resources in an order where every parent_id precedes the row that names it. */
