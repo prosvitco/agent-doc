@@ -37,7 +37,7 @@ import {
   reportEntryTypes,
   singularRels,
   sourceSystems,
-} from "../docs/taxonomy.mjs";
+} from "./docs-taxonomy.mjs";
 
 import { DATA, DOCS, ID_RE, ROOT, ledger, legacyMap } from "./docs-id.mjs";
 

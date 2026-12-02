@@ -35,7 +35,7 @@
 import { existsSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { linkRels, singularRels } from "../docs/taxonomy.mjs";
+import { linkRels, singularRels } from "./docs-taxonomy.mjs";
 import { DATA, load, resolveOrExit } from "./docs-lib.mjs";
 
 const LINKS = join(DATA, "links.jsonl");

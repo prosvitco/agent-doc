@@ -27,7 +27,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { areas, carriesEntries, docTypes, linkRels, noteTypes, priorities } from "../docs/taxonomy.mjs";
+import { areas, carriesEntries, docTypes, linkRels, noteTypes, priorities } from "./docs-taxonomy.mjs";
 import { DOCS, load, proseFileOf, relationsOf, resolveId, summaryOf } from "./docs-lib.mjs";
 
 function arg(name) {

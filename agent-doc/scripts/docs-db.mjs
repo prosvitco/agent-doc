@@ -22,7 +22,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 
-import { areas, carriesEntries, docTypes, linkRels, noteTypes, priorities } from "../docs/taxonomy.mjs";
+import { areas, carriesEntries, docTypes, linkRels, noteTypes, priorities } from "./docs-taxonomy.mjs";
 import { load, summaryOf } from "./docs-lib.mjs";
 
 const SCHEMA = `

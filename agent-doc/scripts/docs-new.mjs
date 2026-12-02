@@ -23,7 +23,7 @@
 import { mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { areas, carriesEntries, docTypes, noteTypes, priorities } from "../docs/taxonomy.mjs";
+import { areas, carriesEntries, docTypes, noteTypes, priorities } from "./docs-taxonomy.mjs";
 import { DATA, DOCS, SUMMARY_PLACEHOLDER, claimId, load, recordId, resolveOrExit, today } from "./docs-lib.mjs";
 
 function arg(name, fallback) {

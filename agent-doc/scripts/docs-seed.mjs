@@ -2,12 +2,16 @@
 //
 // Copies this documentation model into another project.
 //
-//   npm run docs:seed -- ../other-project
-//   npm run docs:seed -- ../other-project --force
+//   node <kit>/agent-doc/scripts/docs-seed.mjs <project-root>
+//   node <kit>/agent-doc/scripts/docs-seed.mjs <project-root> --force
 //
 // WHAT TRAVELS AND WHAT DOES NOT
 //
-// The scripts, the taxonomy and the "how to use it" skill travel. The DATA does
+// The scripts do NOT travel: a project runs the kit's, from where the kit is checked
+// out (a git submodule, say), and names its own data and vocabulary in `agent-doc.json`
+// at its root (docs-config.mjs). What the seed writes is that file, the project's
+// `agent-doc/` folder (a package.json running the kit's scripts, an empty model, the
+// skill that explains it). The DATA does
 // not — a new project starts with an empty model and one document, the skill
 // that explains it, so `docs:show` answers something on the first run rather
 // than printing an empty table.
@@ -19,8 +23,10 @@
 // prompts anyone to fix it.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { scriptEntries } from "./docs-entries.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
@@ -29,43 +35,22 @@ const ROOT = resolve(HERE, "..");
 const SKILL = join(ROOT, "seed", "docs-model-skill.md");
 const AGENTS_EXAMPLE = join(ROOT, "AGENTS.md.example");
 
-const SCRIPTS = [
-  "docs-id.mjs", "docs-lib.mjs", "docs-show.mjs", "docs-new.mjs", "docs-set.mjs",
-  "docs-link.mjs", "docs-check.mjs", "docs-db.mjs", "docs-query.mjs", "docs-rm.mjs",
-  "docs-migrate.mjs", "docs-seed.mjs",
-];
-
-const SCRIPT_ENTRIES = {
-  "docs:show": "node scripts/docs-show.mjs",
-  "docs:new": "node scripts/docs-new.mjs",
-  "docs:set": "node scripts/docs-set.mjs",
-  "docs:link": "node scripts/docs-link.mjs",
-  "docs:check": "node scripts/docs-check.mjs",
-  "docs:db": "node scripts/docs-db.mjs",
-  "docs:query": "node scripts/docs-query.mjs",
-  "docs:rm": "node scripts/docs-rm.mjs",
-  "docs:migrate": "node scripts/docs-migrate.mjs",
-  "docs:seed": "node scripts/docs-seed.mjs",
-};
-
 /** areas is the project's own layers — never inherited from another codebase. */
-const PLACEHOLDER_AREAS = `export const areas = {
-  // EDIT THESE FIRST. An area is one of THIS project's layers, and the list is
-  // closed — \`docs:check\` rejects anything else, and every document must carry
-  // at least one. Inheriting another project's areas is worse than having none:
-  // they validate, so nothing ever prompts anyone to fix them.
-  core: "replace me",
+const PLACEHOLDER_AREAS = {
+  core: "replace me: one of this project's layers. The list is closed, and every document carries at least one",
   workflow: "tooling, docs, entry points",
-};`;
+};
 
 const target = process.argv[2];
 const force = process.argv.includes("--force");
 
 if (!target || target.startsWith("--")) {
-  console.error(`usage: npm run docs:seed -- <target-project-dir> [--force]
+  console.error(`usage: node <kit>/agent-doc/scripts/docs-seed.mjs <project-root> [--force]
 
-Copies the docs model — scripts, taxonomy, and the skill that explains it — into
-another project. Data does not travel; the target starts empty.`);
+Starts the docs model in a project: agent-doc.json at its root, an agent-doc/ folder
+with an empty model and the skill that explains it, and docs:* scripts that run THIS
+kit's. Run it from the kit where it will stay (a submodule's checkout): the scripts'
+path is written relative to it.`);
   process.exit(1);
 }
 
@@ -85,9 +70,10 @@ if (!existsSync(dest)) {
   process.exit(1);
 }
 
-const destDocs = join(dest, "docs");
-if (existsSync(join(destDocs, "data", "docs")) && !force) {
-  console.error(`${destDocs}/data already has a model — pass --force to overwrite the scripts anyway`);
+const folder = join(dest, "agent-doc");
+const destDocs = join(folder, "docs");
+if ((existsSync(join(destDocs, "data", "docs")) || existsSync(join(dest, "agent-doc.json"))) && !force) {
+  console.error(`${dest} already has a model or an agent-doc.json — pass --force to overwrite them (this EMPTIES the model)`);
   process.exit(1);
 }
 
@@ -99,30 +85,17 @@ const write = (rel, body) => {
   wrote.push(rel);
 };
 
-// ---- scripts, verbatim ----------------------------------------------------
-mkdirSync(join(dest, "scripts"), { recursive: true });
-for (const s of SCRIPTS) {
-  copyFileSync(join(HERE, s), join(dest, "scripts", s));
-  wrote.push(`scripts/${s}`);
-}
+write("agent-doc.json", JSON.stringify({ data: "agent-doc/docs", areas: PLACEHOLDER_AREAS }, null, 2) + "\n");
+write("agent-doc/package.json", JSON.stringify({
+  name: "agent-doc", private: true, type: "module", scripts: scriptEntries(relative(folder, HERE)),
+}, null, 2) + "\n");
 
-// ---- the agent-instructions starting point --------------------------------
 // A template for the TARGET project's root AGENTS.md: points agents at the
 // model and tells providers to symlink (CLAUDE.md → AGENTS.md), never copy.
 if (existsSync(AGENTS_EXAMPLE)) {
-  copyFileSync(AGENTS_EXAMPLE, join(dest, "AGENTS.md.example"));
-  wrote.push("AGENTS.md.example");
+  copyFileSync(AGENTS_EXAMPLE, join(folder, "AGENTS.md.example"));
+  wrote.push("agent-doc/AGENTS.md.example");
 }
-
-// ---- taxonomy, with `areas` blanked --------------------------------------
-const taxonomy = readFileSync(join(ROOT, "docs", "taxonomy.mjs"), "utf8");
-const start = taxonomy.indexOf("export const areas = {");
-const end = taxonomy.indexOf("};", start) + 2;
-if (start < 0 || end < 2) {
-  console.error("could not locate `areas` in taxonomy.mjs — seed aborted rather than shipping a half-rewritten file");
-  process.exit(1);
-}
-write("docs/taxonomy.mjs", taxonomy.slice(0, start) + PLACEHOLDER_AREAS + taxonomy.slice(end));
 
 // ---- an empty model, plus the one document that explains it --------------
 //
@@ -139,18 +112,18 @@ const SEED_ID = "skill-docs-model";
 const seedAt = new Date().toISOString().slice(0, 10);
 
 mkdirSync(join(destDocs, "data", "docs"), { recursive: true });
-write("docs/data/links.jsonl", "");
-write("docs/data/tags.jsonl", JSON.stringify({ doc: SEED_ID, axis: "area", value: "workflow" }) + "\n");
+write("agent-doc/docs/data/links.jsonl", "");
+write("agent-doc/docs/data/tags.jsonl", JSON.stringify({ doc: SEED_ID, axis: "area", value: "workflow" }) + "\n");
 // The ledger starts with the one id in use. An empty ledger plus a live document
 // is a model `docs:check` refuses, exactly as it should: an id nothing recorded
 // is an id `mintId` could hand out twice.
-write("docs/data/ids.jsonl", JSON.stringify({ id: SEED_ID, at: seedAt }) + "\n");
+write("agent-doc/docs/data/ids.jsonl", JSON.stringify({ id: SEED_ID, at: seedAt }) + "\n");
 // The skill text is an ASSET OF THE SEED, not a live document. Read from a live
 // document it would couple the boilerplate to one document id — deleting that
 // document silently breaks seeding for every future project. It lives in seed/,
 // outside docs/ entirely, so clearing the model cannot reach it.
-write(`docs/reports/skill/${SEED_ID}/index.md`, readFileSync(SKILL, "utf8"));
-write(`docs/data/docs/${SEED_ID}.json`, JSON.stringify({
+write(`agent-doc/docs/reports/skill/${SEED_ID}/index.md`, readFileSync(SKILL, "utf8"));
+write(`agent-doc/docs/data/docs/${SEED_ID}.json`, JSON.stringify({
   id: SEED_ID,
   type: "skill",
   title: "Read and file documentation",
@@ -159,39 +132,22 @@ write(`docs/data/docs/${SEED_ID}.json`, JSON.stringify({
   entries: [{ type: "prose", note: "How this model works", file: `reports/skill/${SEED_ID}/index.md` }],
 }, null, 2) + "\n");
 
-// ---- package.json scripts, merged rather than replaced -------------------
-const pkgPath = join(dest, "package.json");
-let pkgNote;
-if (existsSync(pkgPath)) {
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-  pkg.scripts = { ...(pkg.scripts ?? {}), ...SCRIPT_ENTRIES };
-  if (pkg.type !== "module") pkg.type = "module";
-  writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
-  pkgNote = "package.json — docs:* scripts merged in";
-} else {
-  write("package.json", JSON.stringify({
-    name: dest.split("/").pop(), private: true, type: "module", scripts: SCRIPT_ENTRIES,
-  }, null, 2) + "\n");
-  pkgNote = null;
-}
-
-const gi = join(dest, ".gitignore");
+const gi = join(folder, ".gitignore");
 const giBody = existsSync(gi) ? readFileSync(gi, "utf8") : "";
 if (!giBody.includes(".docs.db")) {
-  writeFileSync(gi, `${giBody}${giBody.endsWith("\n") || !giBody ? "" : "\n"}docs/data/.docs.db\n`);
-  wrote.push(".gitignore — the derived DB");
+  writeFileSync(gi, `${giBody}${giBody.endsWith("\n") || !giBody ? "" : "\n"}docs/data/.docs.db*\n`);
+  wrote.push("agent-doc/.gitignore — the derived DB");
 }
 
 console.log(`seeded ${dest}\n`);
 for (const w of wrote) console.log(`  ${w}`);
-if (pkgNote) console.log(`  ${pkgNote}`);
 console.log(`
 NEXT, in order:
 
-  1. edit docs/taxonomy.mjs — replace \`areas\` with this project's layers
-  2. npm run docs:check          # should pass with 1 resource
-  3. npm run docs:show -- --id ${SEED_ID}   # the skill explains the rest
-  4. copy AGENTS.md.example to the project root as AGENTS.md, then symlink
+  1. edit agent-doc.json — replace \`areas\` with this project's layers
+  2. npm --prefix agent-doc run docs:check          # should pass with 1 resource
+  3. npm --prefix agent-doc run docs:show -- --id ${SEED_ID}   # the skill explains the rest
+  4. copy agent-doc/AGENTS.md.example to the project root as AGENTS.md, then symlink
      every provider file to it:  ln -s AGENTS.md CLAUDE.md
 
 Nothing else needs installing: plain ESM, node:sqlite, no dependencies.`);

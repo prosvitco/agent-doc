@@ -47,8 +47,12 @@ import { createHash, randomInt } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-export const DOCS = join(ROOT, "docs");
+import { config } from "./docs-config.mjs";
+
+// The project's data folder where it has an `agent-doc.json` (docs-config.mjs); otherwise
+// the kit's own folder, as it was before the config file.
+export const ROOT = config ? config.root : resolve(dirname(fileURLToPath(import.meta.url)), "..");
+export const DOCS = config ? config.data : join(ROOT, "docs");
 export const DATA = join(DOCS, "data");
 
 /** Crockford's base32: no `i`, `l`, `o` or `u`, so nothing reads as something else. */

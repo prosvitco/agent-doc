@@ -52,7 +52,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { docTypes, priorities } from "../docs/taxonomy.mjs";
+import { docTypes, priorities } from "./docs-taxonomy.mjs";
 import { DATA, load, resolveId, resolveOrExit } from "./docs-lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

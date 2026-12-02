@@ -38,7 +38,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
-import { docTypes } from "../docs/taxonomy.mjs";
+import { docTypes } from "./docs-taxonomy.mjs";
 import { DATA, DOCS, ROOT, deriveId, load, today } from "./docs-lib.mjs";
 
 const dryRun = process.argv.includes("--dry-run");
