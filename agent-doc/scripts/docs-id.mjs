@@ -63,7 +63,7 @@ export const ID_LEN = 6;
  * The shape every id must have: `<type>-<suffix>`.
  *
  * The suffix is deliberately looser than what `mintId` produces. One document —
- * the seeded skill — carries a hand-picked id (`skill-docs-model`), because it
+ * the kit's own skill (docs-builtin.mjs) — carries a hand-picked id (`skill-docs-model`), because it
  * is the entry point every install quotes in its AGENTS.md before a database
  * exists to look anything up in. That is the single exception to "the id is
  * assigned, never typed", and a regex that forbade it would only push the

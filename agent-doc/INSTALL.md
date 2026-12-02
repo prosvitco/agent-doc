@@ -32,7 +32,7 @@ The seed writes, in the project:
 |---|---|
 | `agent-doc.json` | the project's config, at its root: where its data is, its areas, any type it adds |
 | `agent-doc/package.json` | `docs:*` scripts that run the kit's, by a path from the seed to the kit |
-| `agent-doc/docs/data`, `docs/reports` | the project's documents (empty, and the skill that explains the model) |
+| `agent-doc/docs/data`, `docs/reports` | the project's documents, empty to start |
 
 and puts `docs/data/.docs.db*` in `agent-doc/.gitignore`. It refuses a project
 that has a model or an `agent-doc.json` unless you pass `--force`, which
@@ -106,31 +106,24 @@ a symlink cannot.
 | `scripts/` | the `docs-*.mjs` commands, run by every project from the kit's checkout |
 | `docs/taxonomy.mjs` | the general vocabularies; a project's areas and types are its `agent-doc.json`'s (`scripts/docs-taxonomy.mjs` merges them) |
 | `AGENTS.md.example` | starting point for the target project's `AGENTS.md` |
-| `seed/docs-model-skill.md` | the skill document every seeded project starts with |
+| `seed/docs-model-skill.md` | the text of `skill-docs-model`, the kit's own document |
 
-**The kit holds no model of its own** — no `docs/data/`, no `docs/reports/`.
-It is a template, so the only document it has anything to say about is the one
-it hands to a new project, and that lives in `seed/` as an asset. Running
-`docs:check` here passes with zero resources, which is the honest answer.
-
-That is also the *only* copy of the skill text. It used to exist twice — once
-in `seed/`, once as this kit's own live document — with nothing detecting when
-the two disagreed, so editing one and shipping the other was a silent failure
-whose symptom appeared months later in someone else's repository. One copy
-cannot drift from itself.
-
-`docs-seed.mjs` writes the starting skill document from
-`seed/docs-model-skill.md`, which sits **outside `docs/`** so that clearing
-the model cannot delete it — `docs:rm` cannot reach it and `docs:check` does
-not know it exists.
-
-Delete `seed/` and `docs-seed.mjs` fails loudly rather
-than shipping a project with no explanation in it.
+**The kit holds no model of its own** — no `docs/data/`, no `docs/reports/` —
+except one document, `skill-docs-model`, the explanation every project's
+`AGENTS.md` points at. It is read from `seed/docs-model-skill.md` by every
+command (`scripts/docs-builtin.mjs`), so `docs:show -- --id skill-docs-model`
+answers in a project with an empty model, a link can name it, and a project
+holds no copy: a change to the text reaches every project that updates its kit
+checkout. It carries no area, and `docs:set` and `docs:rm` refuse it. A project
+that still has a copy of it (from before this) fails `docs:check` until it
+removes it: `docs:rm -- skill-docs-model --force`; `docs-adopt.mjs` does it for
+a project it moves. Running `docs:check` in the kit itself passes with the
+one resource.
 
 ## Maintaining the kit
 
-Edit `seed/docs-model-skill.md` to change the explanation new projects start
-with; nothing needs copying anywhere afterwards.
+Edit `seed/docs-model-skill.md` to change the explanation; nothing needs
+copying anywhere afterwards.
 
 Verify any change by seeding a throwaway directory rather than trusting the
 diff — the kit has no model to try a command against, so this is the only way
@@ -142,13 +135,10 @@ cd /tmp/seedcheck && npm --prefix agent-doc run docs:check && npm --prefix agent
 ```
 
 A project on the kit tracks it by its submodule pointer; one that still has its
-own copy of the scripts moves over with `docs-adopt.mjs`. The skill document is
-the one thing a project holds a copy of (it is a document of its data, filed
-once by the seed): a change to `seed/docs-model-skill.md` does not reach it.
+own copy of the scripts moves over with `docs-adopt.mjs`.
 
 ⚠️ **Do not re-seed a live project with `--force`.** The seed writes a fresh empty model: it truncates
-`docs/data/links.jsonl`, resets `tags.jsonl` and `ids.jsonl`, overwrites
-`skill-docs-model`, and resets `agent-doc.json`'s areas to the placeholder.
+`docs/data/links.jsonl`, `tags.jsonl` and `ids.jsonl`, and resets `agent-doc.json`'s areas to the placeholder.
 (Nothing to lose in *this* directory, which holds no model — the warning is
 about the projects you seed.) On a project with real
 documentation in it, that is data loss, not an upgrade.

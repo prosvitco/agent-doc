@@ -48,19 +48,14 @@ if (!target || target.startsWith("--")) {
   console.error(`usage: node <kit>/agent-doc/scripts/docs-seed.mjs <project-root> [--force]
 
 Starts the docs model in a project: agent-doc.json at its root, an agent-doc/ folder
-with an empty model and the skill that explains it, and docs:* scripts that run THIS
+with an empty model, and docs:* scripts that run THIS
 kit's. Run it from the kit where it will stay (a submodule's checkout): the scripts'
 path is written relative to it.`);
   process.exit(1);
 }
 
 if (!existsSync(SKILL)) {
-  console.error(`missing seed asset: ${SKILL}
-
-This file is the explanation a new project starts with, and it is NOT part of
-the docs model — \`docs:rm\` cannot reach it and clearing the model does not
-remove it. If it is gone, someone deleted seed/ by hand; restore it from git
-rather than seeding a project with no explanation in it.`);
+  console.error(`missing ${SKILL}: the explanation every project reads (skill-docs-model) is this file. Restore it from git.`);
   process.exit(1);
 }
 
@@ -97,40 +92,18 @@ if (existsSync(AGENTS_EXAMPLE)) {
   wrote.push("agent-doc/AGENTS.md.example");
 }
 
-// ---- an empty model, plus the one document that explains it --------------
+// ---- an empty model ---------------------------------------------------------
 //
-// THE ONE HAND-PICKED ID IN THE MODEL: `skill-docs-model`.
-//
-// Everywhere else the id is minted and never typed, for the reasons in
-// `docs-id.mjs`. This document is the exception because it is the ENTRY POINT —
-// AGENTS.md, INSTALL.md and this file's own closing instructions all tell a
-// reader to run `docs:show -- --id skill-docs-model`, and they are written
-// before the database they refer to exists. A minted id would make that line
-// different in every install, which means it could not be written down at all.
-// It is identical in every seeded project, which is the property that matters.
+// The skill that explains it, `skill-docs-model`, is NOT written here: it is the kit's own
+// document (docs-builtin.mjs), read from `seed/docs-model-skill.md`, so a project holds no
+// copy that a change to the explanation would miss. `docs:show -- --id skill-docs-model`
+// answers on the first run all the same.
 const SEED_ID = "skill-docs-model";
-const seedAt = new Date().toISOString().slice(0, 10);
 
 mkdirSync(join(destDocs, "data", "docs"), { recursive: true });
 write("agent-doc/docs/data/links.jsonl", "");
-write("agent-doc/docs/data/tags.jsonl", JSON.stringify({ doc: SEED_ID, axis: "area", value: "workflow" }) + "\n");
-// The ledger starts with the one id in use. An empty ledger plus a live document
-// is a model `docs:check` refuses, exactly as it should: an id nothing recorded
-// is an id `mintId` could hand out twice.
-write("agent-doc/docs/data/ids.jsonl", JSON.stringify({ id: SEED_ID, at: seedAt }) + "\n");
-// The skill text is an ASSET OF THE SEED, not a live document. Read from a live
-// document it would couple the boilerplate to one document id — deleting that
-// document silently breaks seeding for every future project. It lives in seed/,
-// outside docs/ entirely, so clearing the model cannot reach it.
-write(`agent-doc/docs/reports/skill/${SEED_ID}/index.md`, readFileSync(SKILL, "utf8"));
-write(`agent-doc/docs/data/docs/${SEED_ID}.json`, JSON.stringify({
-  id: SEED_ID,
-  type: "skill",
-  title: "Read and file documentation",
-  status: "current",
-  at: seedAt,
-  entries: [{ type: "prose", note: "How this model works", file: `reports/skill/${SEED_ID}/index.md` }],
-}, null, 2) + "\n");
+write("agent-doc/docs/data/tags.jsonl", "");
+write("agent-doc/docs/data/ids.jsonl", "");
 
 const gi = join(folder, ".gitignore");
 const giBody = existsSync(gi) ? readFileSync(gi, "utf8") : "";

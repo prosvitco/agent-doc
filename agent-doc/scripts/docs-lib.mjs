@@ -39,10 +39,12 @@ import {
   sourceSystems,
 } from "./docs-taxonomy.mjs";
 
+import { BUILTIN, BUILTIN_ID, entryPath } from "./docs-builtin.mjs";
 import { DATA, DOCS, ID_RE, ROOT, ledger, legacyMap } from "./docs-id.mjs";
 
 export { DOCS, ROOT };
 export * from "./docs-id.mjs";
+export { BUILTIN_ID, entryPath };
 
 // `summary` is deliberately NOT here. A one-line overview is a compression of
 // the prose, so it lives IN the prose file as a blockquote under the heading
@@ -136,6 +138,11 @@ export function load() {
     }
   }
 
+  // The kit's own document (docs-builtin.mjs). A project that still holds a copy of it is told
+  // to remove it: two texts of the explanation is what keeping it in the kit ends.
+  if (byId.has(BUILTIN_ID)) fail(`${byId.get(BUILTIN_ID).file}: ${BUILTIN_ID} is the kit's own document now, read from the kit; remove the project's copy: docs:rm -- ${BUILTIN_ID} --force`);
+  else byId.set(BUILTIN_ID, { file: `(the kit's ${BUILTIN_ID})`, ...BUILTIN });
+
   // ---- tags: a doc may carry SEVERAL values on an axis --------------------
   const tags = [];
   const tagFile = join(DATA, "tags.jsonl");
@@ -154,7 +161,7 @@ export function load() {
   }
   for (const r of byId.values()) {
     r.areas = tags.filter((t) => t.doc === r.id && t.axis === "area").map((t) => t.value);
-    if (r.areas.length === 0) fail(`${r.file}: no area — every document needs at least one`);
+    if (r.areas.length === 0 && !r.builtin) fail(`${r.file}: no area — every document needs at least one`);
   }
 
   // ---- the pivot ---------------------------------------------------------
@@ -262,7 +269,7 @@ export function load() {
   // The ledger is what makes "ids are never reused" true, so a document missing
   // from it is a document whose id could be handed out again.
   for (const r of byId.values()) {
-    if (!seenIds.has(r.id)) fail(`${r.file}: not recorded in ids.jsonl — its id could be minted again`);
+    if (!seenIds.has(r.id) && !r.builtin) fail(`${r.file}: not recorded in ids.jsonl — its id could be minted again`);
   }
 
   const legacy = legacyMap();
@@ -336,8 +343,8 @@ export function proseFileOf(r, byId, links) {
  */
 export function summaryOf(r, byId, links) {
   const file = proseFileOf(r, byId, links);
-  if (!file || !existsSync(join(DOCS, file))) return undefined;
-  const lines = readFileSync(join(DOCS, file), "utf8").split("\n");
+  if (!file || !existsSync(entryPath(DOCS, file))) return undefined;
+  const lines = readFileSync(entryPath(DOCS, file), "utf8").split("\n");
   const quote = [];
   for (const line of lines) {
     if (line.startsWith("##")) break; // a section started; no lede was written

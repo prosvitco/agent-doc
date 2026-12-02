@@ -93,6 +93,10 @@ Only fields. Titles, area tags and links are not fields — see \`docs:new\`.`);
 const hit = resolveId(target, load().byId);
 const id = hit.id ?? (existsSync(join(DATA, "docs", `${target}.json`)) ? target : resolveOrExit(target, load().byId));
 if (hit.moved) console.error(`  note: ${hit.moved} is now ${id} (docs/data/legacy-ids.jsonl)`);
+if (load().byId.get(id)?.builtin) {
+  console.error(`${id} is the kit's own document, read from the kit: its status is not the project's to set`);
+  process.exit(1);
+}
 const path = join(DATA, "docs", `${id}.json`);
 const original = readFileSync(path, "utf8");
 const doc = JSON.parse(original);

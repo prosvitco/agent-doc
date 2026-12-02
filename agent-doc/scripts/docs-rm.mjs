@@ -51,6 +51,14 @@ if (problems.length && !force) {
 }
 
 const ids = targets.map((t) => resolveOrExit(t, byId));
+// The kit's own document is not the project's to remove — except a project's stale COPY of it,
+// which `load` names a problem and `--force` removes.
+for (const id of ids) {
+  if (byId.get(id)?.builtin) {
+    console.error(`${id} is the kit's own document, read from the kit: there is nothing of it in this project to remove`);
+    process.exit(1);
+  }
+}
 
 // ---- expand: reports whose only subject is going away ----------------------
 const doomed = new Set(ids);

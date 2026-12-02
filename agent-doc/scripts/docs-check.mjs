@@ -49,7 +49,7 @@ const git = (args, input) => {
 function undurableFiles() {
   const files = [];
   for (const r of byId.values()) {
-    for (const e of r.entries ?? []) if (e.file) files.push(join(DOCS, e.file));
+    if (!r.builtin) for (const e of r.entries ?? []) if (e.file) files.push(join(DOCS, e.file));
   }
   if (!files.length) return [];
 

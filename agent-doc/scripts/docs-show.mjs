@@ -28,7 +28,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { areas, carriesEntries, docTypes, linkRels, noteTypes, priorities } from "./docs-taxonomy.mjs";
-import { DOCS, load, proseFileOf, relationsOf, resolveId, summaryOf } from "./docs-lib.mjs";
+import { DOCS, entryPath, load, proseFileOf, relationsOf, resolveId, summaryOf } from "./docs-lib.mjs";
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -158,7 +158,7 @@ function entries(out, list, ledeFile) {
     if (e.type === "metric") out.push(`- **${e.name}**: ${e.value}${e.unit ?? ""} — ${e.note ?? ""}`);
     else if (e.type === "link") out.push(`- [${e.note ?? e.url}](${e.url})`);
     else if (e.type === "prose" && withProse) {
-      const p = join(DOCS, e.file);
+      const p = entryPath(DOCS, e.file);
       if (!existsSync(p)) out.push("", `_missing: ${e.file}_`, "");
       else {
         const text = readFileSync(p, "utf8");

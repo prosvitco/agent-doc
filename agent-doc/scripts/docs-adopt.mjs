@@ -9,7 +9,7 @@
 // where it is; the project's own vocabulary — its areas and any type the kit does
 // not have — becomes `agent-doc.json` at the root; `package.json` runs the scripts
 // from this kit's folder; and the copied scripts, taxonomy and seed are removed.
-// It never touches `docs/data` or `docs/reports`.
+// Its data stays, but for the project's copy of `skill-docs-model`, which is the kit's own document.
 //
 // Without `--write` it only says what it would do. The kit must already be where
 // it will stay (a submodule's checkout): the scripts' path is written relative to it.
@@ -63,13 +63,23 @@ const kept = Object.fromEntries(Object.entries(pkg.scripts ?? {}).filter(([k]) =
 pkg.scripts = { ...kept, ...scriptEntries(kitScripts) };
 
 const removals = ["scripts", join("docs", "taxonomy.mjs"), "seed"].map((p) => join(folder, p)).filter(existsSync);
+// The project's copy of the skill is the kit's own document now (docs-builtin.mjs): its files go, and its
+// tag. The id stays in ids.jsonl, which is never pruned.
+const SKILL = "skill-docs-model";
+const skillFiles = [join(folder, "docs", "data", "docs", `${SKILL}.json`), join(folder, "docs", "reports", "skill", SKILL)].filter(existsSync);
 console.log(`${write ? "adopting" : "would adopt"} ${root}\n`);
 console.log(`  agent-doc.json   data agent-doc/docs, ${Object.keys(config.areas).length} area(s)${Object.keys(types).length ? `, type(s) ${Object.keys(types).join(", ")}` : ""}`);
 console.log(`  agent-doc/package.json   docs:* run ${kitScripts}/…`);
-for (const r of removals) console.log(`  remove ${relative(root, r)}`);
+for (const r of [...removals, ...skillFiles]) console.log(`  remove ${relative(root, r)}`);
+if (skillFiles.length) console.log(`  (the project's copy of ${SKILL}, a document of the kit's now)`);
 if (!write) { console.log("\nnothing written: pass --write"); process.exit(0); }
 
 writeFileSync(join(root, "agent-doc.json"), JSON.stringify(config, null, 2) + "\n");
 writeFileSync(join(folder, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
-for (const r of removals) rmSync(r, { recursive: true, force: true });
+for (const r of [...removals, ...skillFiles]) rmSync(r, { recursive: true, force: true });
+const tagsFile = join(folder, "docs", "data", "tags.jsonl");
+if (skillFiles.length && existsSync(tagsFile)) {
+  const rows = readFileSync(tagsFile, "utf8").split("\n").filter((l) => l.trim() && JSON.parse(l).doc !== SKILL);
+  writeFileSync(tagsFile, rows.length ? rows.join("\n") + "\n" : "");
+}
 console.log(`\ndone. Next: npm --prefix agent-doc run docs:check`);
