@@ -14,6 +14,7 @@ export const COMMANDS = {
   "docs:rm": "docs-rm.mjs",
   "docs:migrate": "docs-migrate.mjs",
   "docs:vocab": "docs-vocab.mjs",
+  "docs:import": "docs-import.mjs",
 };
 
 /** The project's `scripts`, running the kit's from `kitScripts` (a path from the project's agent-doc folder). */

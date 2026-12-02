@@ -13,6 +13,7 @@
     "docs:rm": "node scripts/docs-rm.mjs",
     "docs:migrate": "node scripts/docs-migrate.mjs",
     "docs:vocab": "node scripts/docs-vocab.mjs",
+    "docs:import": "node scripts/docs-import.mjs",
     "docs:seed": "node scripts/docs-seed.mjs",
     "docs:adopt": "node scripts/docs-adopt.mjs"
   }

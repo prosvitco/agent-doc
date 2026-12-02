@@ -81,6 +81,13 @@ Without one the kit reads its own folder, as it did before the file existed.
 `npm --prefix agent-doc run docs:vocab` prints what the project's commands accept,
 as JSON, for a tool that needs to know.
 
+**Copying documents between projects** (a work record that has to be in two places): `npm --prefix agent-doc run
+docs:import -- --from <the other project's agent-doc/docs> --id <id>[,<id>…] [--area-map from=to] [--dry-run]`
+copies the documents named, with their ids, and the notes and reports that point at them (and the reports that document
+those notes), with their areas, prose files and place in the id ledger. The source is not changed; a link to a document
+that was not copied is dropped and counted; a document this model already has is skipped when it is the same and
+refused when it is not. `--dry-run` lists what it would do. After it the two records are independent.
+
 **Updating the kit** is `git -C agent-doc-kit pull` (or checking out another
 commit) and committing the submodule's new pointer: every command of the project
 runs the new scripts, and nothing is copied.
