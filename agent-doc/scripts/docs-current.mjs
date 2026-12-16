@@ -19,15 +19,6 @@
 // code and no data. JSONL, like every other relation in the model, so two branches
 // that each add a row merge cleanly; an array in one JSON file would conflict.
 //
-// A SECOND, SMALLER LIST: WORKING NOW
-//
-// `docs/data/working.jsonl` flags the tasks being worked on RIGHT NOW — usually one,
-// inside a current main task's tree: {"task": "task-k3f9x2", "at": "2026-12-16"}.
-// `in-progress` cannot say this: it means "partially built", and umbrella tasks sit
-// in it for months. The flag is set by `docs:now -- start`, cleared by `stop`, and
-// cleared by itself when the task leaves `in-progress` (landed, parked, or back to
-// open): a flag that outlives the work is the same lie `in-progress` told.
-//
 // WHAT "UNDER" A MAIN TASK MEANS
 //
 //   the tree     every document reached from it by `parent_id`, however deep
@@ -40,18 +31,14 @@
 // A main task is COMPLETE when it and every task in its tree are landed or parked.
 // Linked tasks do not count: they can belong to several mains at once.
 
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { priorities } from "./docs-taxonomy.mjs";
-import { DATA } from "./docs-id.mjs";
+import { DATA, ROOT } from "./docs-id.mjs";
 
 export const CURRENT_FILE = join(DATA, "current.jsonl");
-export const WORKING_FILE = join(DATA, "working.jsonl");
-
-/** A flag older than this many days is probably left over; said by docs:now and docs:check, never acted on. */
-export const STALE_DAYS = 7
-
 
 /** More current mains than this and the list has stopped being a focus. Reported, never refused. */
 export const MAX_CURRENT = 3;
@@ -81,59 +68,173 @@ const writeRows = (file, rows) => writeFileSync(file, rows.length ? `${rows.map(
 export const readCurrent = (fail = () => {}) => readRows(CURRENT_FILE, "current.jsonl", fail);
 export const writeCurrent = (rows) => writeRows(CURRENT_FILE, rows);
 
-/** The rows of working.jsonl: the tasks flagged as being worked on now. */
-export const readWorking = (fail = () => {}) => readRows(WORKING_FILE, "working.jsonl", fail);
-export const writeWorking = (rows) => writeRows(WORKING_FILE, rows);
-
 /** Hard problems: a row the model cannot stand behind. */
-export function currentProblems(rows, byId, name = "current.jsonl", what = "current") {
+export function currentProblems(rows, byId) {
   const problems = [];
   const seen = new Set();
   for (const r of rows) {
     const doc = byId.get(r.task);
-    if (!doc) problems.push(`${name}: '${r.task}' does not exist`);
-    else if (doc.type !== "task") problems.push(`${name}: '${r.task}' is a ${doc.type}; only a task can be ${what}`);
-    if (seen.has(r.task)) problems.push(`${name}: '${r.task}' is listed twice`);
+    if (!doc) problems.push(`current.jsonl: '${r.task}' does not exist`);
+    else if (doc.type !== "task") problems.push(`current.jsonl: '${r.task}' is a ${doc.type}; only a task can be current`);
+    if (seen.has(r.task)) problems.push(`current.jsonl: '${r.task}' is listed twice`);
     seen.add(r.task);
   }
   return problems;
 }
 
-/** Whole days from a YYYY-MM-DD to today. */
+/** Whole UTC days from a YYYY-MM-DD to today (UTC, matching `today()`). */
 export function ageDays(at, now = new Date()) {
   const t = Date.parse(`${at}T00:00:00Z`);
-  return Number.isNaN(t) ? undefined : Math.max(0, Math.floor((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - t) / 86400000));
+  return Number.isNaN(t) ? undefined : Math.max(0, Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - t) / 86400000));
 }
 
-/** The flagged tasks that are not (or no longer) in progress; used to say it, and by docs:set to clear. */
-export function workingWarnings(working, byId, { now = new Date(), stale = true } = {}) {
-  const out = [];
-  if (working.length > MAX_CURRENT) out.push(`${working.length} tasks flagged as working — more than ${MAX_CURRENT} is not one thing at a time; docs:now -- stop <id>`);
-  for (const w of working) {
-    const doc = byId.get(w.task);
-    if (!doc || doc.type !== "task") continue;
-    if (doc.status !== "in-progress") out.push(`${doc.id} is flagged as working but is ${doc.status} — docs:now -- stop ${doc.id}`);
-    const age = ageDays(w.at, now);
-    if (stale && age !== undefined && age > STALE_DAYS) out.push(`${doc.id} has been flagged as working for ${age} days — still on it? (docs:now -- stop ${doc.id})`);
+/** Short human age for a last-worked record: `today`, `2d ago`, or the YYYY-MM-DD date when older than a month. */
+export function formatAge(activity, now = new Date()) {
+  if (!activity?.at) return "";
+  const days = ageDays(activity.at, now);
+  if (days === undefined) return activity.at;
+  if (days === 0) return "today";
+  if (days <= 30) return `${days}d ago`;
+  return activity.at;
+}
+
+const SOURCE_RANK = { commit: 2, note: 1, filed: 0 };
+const COMMIT_ID_RE = /(?<![a-zA-Z0-9_-])([a-z]+-[0-9a-z][0-9a-z-]*)(?![a-zA-Z0-9_-])/g;
+const parseDay = (at) => (at ? Date.parse(`${at}T00:00:00Z`) : NaN);
+
+/** Positive when `a` is newer than `b`; same-timestamp ties prefer commit > note > filed. */
+export function compareActivity(a, b) {
+  if (!a && !b) return 0;
+  if (!a) return -1;
+  if (!b) return 1;
+  return a.ms - b.ms || (SOURCE_RANK[a.source] ?? 0) - (SOURCE_RANK[b.source] ?? 0);
+}
+
+/**
+ * Newest commit time per document id, from one `git log` pass over the project's repository.
+ * Only commits whose message names the whole id (word-boundary) count; ids that are not
+ * documents are ignored. Returns an empty map with no git repository or no commits.
+ */
+export function commitTimes(byId, cwd = ROOT) {
+  let out;
+  try {
+    out = execFileSync("git", ["log", "--format=%cI%x01%B%x02"], {
+      cwd,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return new Map();
   }
-  return out;
+  const latest = new Map();
+  for (const record of out.split("\x02")) {
+    const sep = record.indexOf("\x01");
+    if (sep < 0) continue;
+    const iso = record.slice(0, sep).trim();
+    const msg = record.slice(sep + 1);
+    if (!iso || !msg) continue;
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms)) continue;
+    const at = new Date(ms).toISOString().slice(0, 10);
+    COMMIT_ID_RE.lastIndex = 0;
+    let m;
+    while ((m = COMMIT_ID_RE.exec(msg)) !== null) {
+      const id = m[1];
+      if (!byId.has(id)) continue;
+      const prev = latest.get(id);
+      if (!prev || ms > prev.ms) latest.set(id, { ms, at });
+    }
+  }
+  return latest;
+}
+
+/**
+ * Computed "last worked" time for every document and every subtree — nothing is stored.
+ *
+ * For a single document, the newest of:
+ *   (a) a commit whose message names its id,
+ *   (b) the `at` of a note that annotates it,
+ *   (c) its own `at` (the day it was filed).
+ * A tree's value is the newest over the document and all its descendants, remembering which
+ * document and which source (`commit`, `note`, `filed`) gave it.
+ */
+export function lastWorked(byId, links, { cwd = ROOT } = {}) {
+  const commits = commitTimes(byId, cwd);
+  const noteLatest = new Map();
+  for (const l of links) {
+    if (l.rel !== "annotates") continue;
+    const note = byId.get(l.from);
+    if (!note?.at) continue;
+    const ms = parseDay(note.at);
+    if (Number.isNaN(ms)) continue;
+    const prev = noteLatest.get(l.to);
+    if (!prev || ms > prev.ms) noteLatest.set(l.to, { ms, at: note.at });
+  }
+
+  const byDoc = new Map();
+  for (const doc of byId.values()) {
+    let best;
+    const tryBetter = (cand) => {
+      if (cand && !Number.isNaN(cand.ms) && compareActivity(cand, best) > 0) best = cand;
+    };
+    const filedMs = parseDay(doc.at);
+    if (!Number.isNaN(filedMs)) tryBetter({ ms: filedMs, at: doc.at, source: "filed", doc: doc.id });
+    const note = noteLatest.get(doc.id);
+    if (note) tryBetter({ ms: note.ms, at: note.at, source: "note", doc: doc.id });
+    const commit = commits.get(doc.id);
+    if (commit) tryBetter({ ms: commit.ms, at: commit.at, source: "commit", doc: doc.id });
+    if (best) byDoc.set(doc.id, best);
+  }
+
+  const children = new Map();
+  for (const doc of [...byId.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (!doc.parent_id) continue;
+    if (!children.has(doc.parent_id)) children.set(doc.parent_id, []);
+    children.get(doc.parent_id).push(doc.id);
+  }
+
+  const subtree = new Map();
+  const compute = (id, visiting) => {
+    if (subtree.has(id)) return subtree.get(id);
+    let best = byDoc.get(id);
+    for (const cid of children.get(id) ?? []) {
+      if (visiting.has(cid)) continue;
+      visiting.add(cid);
+      const childBest = compute(cid, visiting);
+      visiting.delete(cid);
+      if (compareActivity(childBest, best) > 0) best = childBest;
+    }
+    if (best) subtree.set(id, best);
+    return best;
+  };
+  for (const id of byId.keys()) compute(id, new Set([id]));
+
+  return { byDoc, subtree };
 }
 
 const prank = (d) => priorities[d.priority]?.rank ?? 99;
 
-/** parent id → its children, ordered. */
-function childIndex(byId) {
+/** parent id → its children, ordered (by subtree last-worked newest first when provided). */
+export function childIndex(byId, subtreeWorked) {
   const index = new Map();
   for (const d of byId.values()) {
     if (!d.parent_id) continue;
     if (!index.has(d.parent_id)) index.set(d.parent_id, []);
     index.get(d.parent_id).push(d);
   }
-  const order = (a, b) =>
-    (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) ||
-    prank(a) - prank(b) ||
-    String(a.at).localeCompare(String(b.at)) ||
-    a.id.localeCompare(b.id);
+  const order = subtreeWorked
+    ? (a, b) =>
+        compareActivity(subtreeWorked.get(b.id), subtreeWorked.get(a.id)) ||
+        (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) ||
+        prank(a) - prank(b) ||
+        String(b.at).localeCompare(String(a.at)) ||
+        a.id.localeCompare(b.id)
+    : (a, b) =>
+        (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) ||
+        prank(a) - prank(b) ||
+        String(a.at).localeCompare(String(b.at)) ||
+        a.id.localeCompare(b.id);
   for (const list of index.values()) list.sort(order);
   return index;
 }
@@ -192,16 +293,6 @@ export function lastNote(id, byId, links) {
     if (!best || String(note.at) >= String(best.note.at)) best = { note, row: i };
   });
   return best?.note;
-}
-
-/** The newest note anywhere in a main task's tree (itself included), with the document it is on. */
-export function lastActivity(main, tree, byId, links) {
-  let best;
-  for (const doc of [main, ...tree.map((t) => t.doc)]) {
-    const note = lastNote(doc.id, byId, links);
-    if (note && (!best || String(note.at) > String(best.note.at))) best = { note, on: doc };
-  }
-  return best;
 }
 
 /** The current mains that are COMPLETE: the main task and everything under it landed or parked. */

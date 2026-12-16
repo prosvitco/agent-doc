@@ -59,7 +59,7 @@ import { fileURLToPath } from "node:url";
 
 import { docTypes, priorities } from "./docs-taxonomy.mjs";
 import { DATA, load, resolveId, resolveOrExit } from "./docs-lib.mjs";
-import { offerRemoval, readWorking, readyMains, writeWorking } from "./docs-current.mjs";
+import { offerRemoval, readyMains } from "./docs-current.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -174,11 +174,39 @@ if (!changes.length) {
 const before = new Set(load().problems);
 
 for (const [k, v] of changes) { if (v === undefined) delete doc[k]; else doc[k] = v; }
+
+// Setting a task to `in-progress` marks every ancestor task (by `parent_id`) that is still `open`
+// as `in-progress` too: work started under a parent means the parent is under way. Landing or
+// parking a task never propagates — finishing one child does not finish the parent.
+const propagated = [];
+if (doc.type === "task" && changes.some(([k, v]) => k === "status" && v === "in-progress")) {
+  const seen = new Set([id]);
+  let pid = doc.parent_id;
+  while (pid && !seen.has(pid)) {
+    seen.add(pid);
+    const ancPath = join(DATA, "docs", `${pid}.json`);
+    if (!existsSync(ancPath)) break;
+    let ancOriginal;
+    let ancDoc;
+    try {
+      ancOriginal = readFileSync(ancPath, "utf8");
+      ancDoc = JSON.parse(ancOriginal);
+    } catch { break; }
+    if (ancDoc.type === "task" && ancDoc.status === "open") {
+      ancDoc.status = "in-progress";
+      propagated.push({ id: pid, path: ancPath, original: ancOriginal, doc: ancDoc });
+    }
+    pid = ancDoc.parent_id;
+  }
+}
+
 writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`);
+for (const a of propagated) writeFileSync(a.path, `${JSON.stringify(a.doc, null, 2)}\n`);
 
 const introduced = load().problems.filter((p) => !before.has(p));
 if (introduced.length) {
   writeFileSync(path, original);
+  for (const a of propagated) writeFileSync(a.path, a.original);
   console.error(`REVERTED — that change makes the model invalid:\n`);
   for (const p of introduced) console.error(`  ${p}`);
   console.error(`\n${id}.json is unchanged.`);
@@ -188,6 +216,7 @@ if (introduced.length) {
 const was = JSON.parse(original);
 console.log(`${doc.type}/${id} — ${doc.title}\n`);
 for (const [k, v] of changes) console.log(`  ${k.padEnd(9)} ${was[k] ?? "(unset)"} → ${v ?? "(unset)"}`);
+for (const a of propagated) console.log(`  ancestor  ${a.id}  open → in-progress  (${a.doc.title})`);
 
 // ---- the trail -------------------------------------------------------------
 //
@@ -235,15 +264,6 @@ if (note) {
 // A status change is the moment a current main task can become complete — it, or the
 // last open task under it, was just landed or parked. Ask now: nothing else will notice.
 if (statusChanged) {
-  // The working flag means in-progress. A task that left it — landed, parked, back to open — is not
-  // being worked on, and a flag that says so is the lie it exists to stop.
-  if (doc.status !== "in-progress") {
-    const flagged = readWorking();
-    if (flagged.some((w) => w.task === id)) {
-      writeWorking(flagged.filter((w) => w.task !== id));
-      console.log(`\n  ${id} is no longer flagged as working now.`);
-    }
-  }
   const { byId, current } = load();
   await offerRemoval(current, byId);
   for (const { main, subtasks } of readyMains(current, byId)) {

@@ -32,10 +32,10 @@ The commands, in the order you meet them:
 
 | | |
 |---|---|
-| `docs:now` | what is being worked on: the current main tasks with everything under them — start here |
+| `docs:now` | what is being worked on: the current main tasks with everything under them, newest-first by computed last worked — start here |
 | `docs:show` | read — one document assembled in full, or a filtered list (`--type`, `--area`, `--status`, `--on`, `--summary`) |
 | `docs:new` | file a document; the ID is minted, never typed — `--on <ID>` links it immediately |
-| `docs:set` | change fields on an existing document |
+| `docs:set` | change fields on an existing document (setting a task `in-progress` propagates to open ancestor tasks) |
 | `docs:link` | relate two documents — one pivot, both directions |
 | `docs:rm` | remove a document and everything that hangs off it |
 | `docs:check` | validate the whole model; exit 1 on any problem |

@@ -174,7 +174,7 @@ test("docs:rm takes a removed task off the list, and docs:new says where an orph
     assert.deepEqual(p.current(), [main, lone]);
     const rm = p.run("rm", lone);
     assert.equal(rm.code, 0, rm.out);
-    assert.match(rm.out, /taken off the current and working lists/);
+    assert.match(rm.out, /taken off the current list/);
     assert.deepEqual(p.current(), [main]);
     assert.equal(p.run("check").code, 0);
   } finally { p.done(); }
@@ -255,58 +255,173 @@ test("the same call-out is made for a task inside the tree, not only for the mai
   } finally { p.done(); }
 });
 
-test("start flags a task as working now (and starts it); stop and a status change unflag it", () => {
+function initGit(root) {
+  const git = (...args) => {
+    const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  };
+  git("init", "-q");
+  git("config", "user.name", "Test User");
+  git("config", "user.email", "test@example.com");
+  const commit = (message, date, { file, content } = {}) => {
+    if (file) {
+      writeFileSync(join(root, file), content ?? `${message}\n`);
+      git("add", file);
+    }
+    const r = spawnSync("git", ["commit", "-q", ...(file ? [] : ["--allow-empty"]), "-m", message], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+    });
+    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  };
+  return { git, commit };
+}
+
+function setDocAt(root, id, at) {
+  const path = join(root, "docs/data/docs", `${id}.json`);
+  const doc = JSON.parse(readFileSync(path, "utf8"));
+  doc.at = at;
+  writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`);
+}
+
+function statusOf(root, id) {
+  return JSON.parse(readFileSync(join(root, "docs/data/docs", `${id}.json`), "utf8")).status;
+}
+
+test("docs:set --status in-progress propagates upward to open ancestor tasks, and landing does not", () => {
   const p = project();
   try {
-    const main = p.file("task", "Main");
-    const leaf = p.file("task", "Leaf", "--parent", main);
-    const elsewhere = p.file("task", "Outside any current task");
-    p.run("now", "add", main);
-    const working = () => (existsSync(join(p.root, "docs/data/working.jsonl")) ? readFileSync(join(p.root, "docs/data/working.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l).task) : []);
+    const grand = p.file("task", "Grandparent");
+    const middle = p.file("question", "Middle open question", "--parent", grand);
+    const parent = p.file("task", "Parent", "--parent", middle);
+    const child = p.file("task", "Child", "--parent", parent);
 
-    const start = p.run("now", "start", leaf);
-    assert.equal(start.code, 0, start.out);
-    assert.match(start.out, /now in-progress/);
-    assert.match(readFileSync(join(p.root, "docs/data/docs", `${leaf}.json`), "utf8"), /"in-progress"/);
-    assert.deepEqual(working(), [leaf]);
-    assert.notEqual(p.run("now", "start", leaf).code, 0, "twice");
+    const started = p.run("set", child, "--status", "in-progress");
+    assert.equal(started.code, 0, started.out);
+    assert.equal(statusOf(p.root, child), "in-progress");
+    assert.equal(statusOf(p.root, parent), "in-progress");
+    assert.equal(statusOf(p.root, grand), "in-progress");
+    assert.equal(statusOf(p.root, middle), "open", "non-task ancestor is untouched even when open");
+    assert.match(started.out, new RegExp(`ancestor\\s+${parent}.*open → in-progress`));
+    assert.match(started.out, new RegExp(`ancestor\\s+${grand}.*open → in-progress`));
 
-    const list = p.run("now").out;
-    assert.match(list, /Working on now \(1\)/);
-    assert.match(list, new RegExp(`▶ ${leaf}[\\s\\S]*under ${main}`));
-    assert.match(list, new RegExp(`${leaf}\\s+in-progress\\s+\\S*\\s*▶ Leaf`), "marked in the tree too");
-    assert.match(p.run("show", "--id", leaf).out, /working now/);
+    // Landing does not propagate anything upward.
+    const landed = p.run("set", child, "--status", "landed");
+    assert.equal(landed.code, 0, landed.out);
+    assert.equal(statusOf(p.root, child), "landed");
+    assert.equal(statusOf(p.root, parent), "in-progress");
+    assert.equal(statusOf(p.root, grand), "in-progress");
 
-    assert.match(p.run("now", "start", elsewhere).out, /not under a current task/);
-    assert.deepEqual(working(), [leaf, elsewhere]);
-    assert.equal(p.run("now", "stop", elsewhere).code, 0);
-    assert.deepEqual(working(), [leaf]);
+    // A parked ancestor is not changed when a child becomes in-progress.
+    const parkedParent = p.file("task", "Parked parent", "--status", "parked");
+    const leaf = p.file("task", "Leaf under parked", "--parent", parkedParent);
+    assert.equal(p.run("set", leaf, "--status", "in-progress").code, 0);
+    assert.equal(statusOf(p.root, leaf), "in-progress");
+    assert.equal(statusOf(p.root, parkedParent), "parked");
 
-    const landed = p.run("set", leaf, "--status", "landed");
-    assert.match(landed.out, /no longer flagged as working now/);
-    assert.deepEqual(working(), []);
-    assert.notEqual(p.run("now", "start", leaf).code, 0, "a landed task cannot be started");
+    // If the change makes the model invalid (cycle), both the target and any propagated ancestor revert.
+    const top = p.file("task", "Top");
+    const sub = p.file("task", "Sub", "--parent", top);
+    const bad = p.run("set", top, "--status", "in-progress", "--parent", sub);
+    assert.equal(bad.code, 1);
+    assert.match(bad.out, /REVERTED/);
+    assert.equal(statusOf(p.root, top), "open");
+    assert.equal(statusOf(p.root, sub), "open");
   } finally { p.done(); }
 });
 
-test("a flag left on a task that is not in progress, or for many days, is said by check; and rm clears it", () => {
+test("docs:now orders current mains and siblings by commit time, and shows the Last worked header", () => {
   const p = project();
   try {
-    const t = p.file("task", "Task");
-    const old = "2020-01-01";
-    writeFileSync(join(p.root, "docs/data/working.jsonl"), `${JSON.stringify({ task: t, at: old })}\n`);
-    const r = p.run("check");
+    const first = p.file("task", "First added main");
+    const firstChild = p.file("task", "First child", "--parent", first);
+    const second = p.file("task", "Second added main");
+    const secondOlder = p.file("task", "Older sibling", "--parent", second);
+    const secondNewer = p.file("task", "Newer sibling", "--parent", second);
+    const secondLeaf = p.file("task", "Newer leaf", "--parent", secondNewer);
+
+    for (const id of [first, firstChild, second, secondOlder, secondNewer, secondLeaf]) {
+      setDocAt(p.root, id, "2025-01-01");
+    }
+    p.run("now", "add", first);
+    p.run("now", "add", second);
+
+    const { commit } = initGit(p.root);
+    commit(`${firstChild}: earlier work on first`, "2025-02-01T10:00:00Z");
+    commit(`${secondOlder}: older work on second`, "2025-02-02T10:00:00Z");
+    commit(`${secondLeaf}: newest work on second subtree`, "2025-02-05T14:30:00Z");
+
+    const r = p.run("now");
     assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /flagged as working but is open/);
-    assert.match(r.out, /flagged as working for \d+ days/);
-    assert.match(p.run("now").out, /still on it\?/);
+    // Second main moved last, so it comes before first.
+    assert.ok(r.out.indexOf(second) < r.out.indexOf(first), `expected ${second} before ${first}:\n${r.out}`);
+    // Header names the document, date, and source for each tree.
+    assert.match(r.out, new RegExp(`Last worked: ${secondLeaf} on 2025-02-05 \\(commit\\)`));
+    assert.match(r.out, new RegExp(`Last worked: ${firstChild} on 2025-02-01 \\(commit\\)`));
+    // Inside second's tree, newer subtree sibling comes before older sibling, and older-than-a-month shows the date.
+    assert.ok(r.out.indexOf(secondNewer) < r.out.indexOf(secondOlder), `expected ${secondNewer} before ${secondOlder}:\n${r.out}`);
+    assert.match(r.out, new RegExp(`${secondNewer}\\s+open\\s+2025-02-05`));
+  } finally { p.done(); }
+});
 
-    writeFileSync(join(p.root, "docs/data/working.jsonl"), `${JSON.stringify({ task: "task-zzzzzz", at: old })}\n`);
-    assert.match(p.run("check").out, /working\.jsonl: 'task-zzzzzz' does not exist/);
+test("a commit that merely touches a file or does not name the whole id does not count", () => {
+  const p = project();
+  try {
+    const first = p.file("task", "First main");
+    const second = p.file("task", "Second main");
+    setDocAt(p.root, first, "2025-01-01");
+    setDocAt(p.root, second, "2025-01-01");
+    p.run("now", "add", first);
+    p.run("now", "add", second);
 
-    writeFileSync(join(p.root, "docs/data/working.jsonl"), `${JSON.stringify({ task: t, at: old })}\n`);
-    assert.equal(p.run("rm", t).code, 0);
-    assert.equal(readFileSync(join(p.root, "docs/data/working.jsonl"), "utf8"), "");
-    assert.match(p.run("query", "SELECT count(*) AS n FROM working").out, /n\s*\n-+\s*\n0/);
+    const { commit } = initGit(p.root);
+    // Real commit naming first.
+    commit(`work on ${first}`, "2025-03-01T10:00:00Z");
+    // Newer commit touching second's JSON file directly, without naming its id in the message.
+    const secondFile = `docs/data/docs/${second}.json`;
+    commit("cleanup without naming any id", "2025-04-01T10:00:00Z", {
+      file: secondFile,
+      content: readFileSync(join(p.root, secondFile), "utf8"),
+    });
+    // Newer commit mentioning a non-word-boundary string and a nonexistent id.
+    commit(`prefix-${second} and ${second}-suffix and task-zzzzzz`, "2025-04-02T10:00:00Z");
+
+    const r = p.run("now");
+    assert.equal(r.code, 0, r.out);
+    assert.ok(r.out.indexOf(first) < r.out.indexOf(second), `expected ${first} before ${second}:\n${r.out}`);
+    assert.match(r.out, new RegExp(`Last worked: ${first} on 2025-03-01 \\(commit\\)`));
+    assert.match(r.out, new RegExp(`Last worked: ${second} on 2025-01-01 \\(filed\\)`));
+  } finally { p.done(); }
+});
+
+test("with no git repository, docs:now falls back to notes and filed dates, and ties keep order", () => {
+  const p = project();
+  try {
+    const a = p.file("task", "Main A");
+    const b = p.file("task", "Main B");
+    const bChild = p.file("task", "Child of B", "--parent", b);
+    const c = p.file("task", "Main C (tied with A)");
+    const sibOpen = p.file("task", "Sibling open", "--parent", a);
+    const sibProg = p.file("task", "Sibling in progress", "--parent", a);
+    assert.equal(p.run("set", sibProg, "--status", "in-progress").code, 0);
+
+    for (const id of [a, b, bChild, c, sibOpen, sibProg]) setDocAt(p.root, id, "2025-05-01");
+    const note = p.file("note", "Progress note on B's child", "--on", bChild);
+    setDocAt(p.root, note, "2025-05-10");
+
+    p.run("now", "add", a);
+    p.run("now", "add", b);
+    p.run("now", "add", c);
+
+    const r = p.run("now");
+    assert.equal(r.code, 0, r.out);
+    // B has the newest note (2025-05-10); A and C tie at 2025-05-01 (filed) and keep registry order (A before C).
+    assert.ok(r.out.indexOf(b) < r.out.indexOf(a), `expected ${b} before ${a}:\n${r.out}`);
+    assert.ok(r.out.indexOf(a) < r.out.indexOf(c), `expected ${a} before ${c} on tie:\n${r.out}`);
+    assert.match(r.out, new RegExp(`Last worked: ${bChild} on 2025-05-10 \\(note\\)`));
+    assert.match(r.out, new RegExp(`Last worked: ${a} on 2025-05-01 \\(filed\\)`));
+    // Tied siblings inside A put in-progress before open.
+    assert.ok(r.out.indexOf(sibProg) < r.out.indexOf(sibOpen), `expected ${sibProg} before ${sibOpen} on tie:\n${r.out}`);
   } finally { p.done(); }
 });

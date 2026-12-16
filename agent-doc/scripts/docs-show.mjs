@@ -53,7 +53,7 @@ if (type && !(type in docTypes)) {
   process.exit(1);
 }
 
-const { byId, links, problems, legacy, current, working } = load();
+const { byId, links, problems, legacy, current } = load();
 if (problems.length) {
   console.error(`docs — ${problems.length} problem(s); run \`npm run docs:check\`\n`);
   for (const p of problems.slice(0, 5)) console.error(`  ${p}`);
@@ -79,7 +79,6 @@ function showOne(r) {
     `\`${r.type}\` · \`${r.status}\` · ${r.areas.map((a) => `\`${a}\``).join(" ")}` +
       (r.priority ? ` · **${r.priority}**` : "") +
       (current.some((c) => c.task === r.id) ? " · **current**" : "") +
-      (working.some((w) => w.task === r.id) ? " · **working now**" : "") +
       (r.source && r.source.system !== "local"
         ? ` · from **${r.source.system}**${r.source.url ? ` ([source](${r.source.url}))` : ""}`
         : ""),

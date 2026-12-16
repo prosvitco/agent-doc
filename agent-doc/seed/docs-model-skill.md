@@ -114,6 +114,11 @@ field cannot see — a task cannot be `landed` while it is still `blocked_on`
 anything. A value that is already wrong is not a blocker, because repairing one
 is a use for this command.
 
+Setting a task to `in-progress` **propagates upward**: every ancestor task (by
+`parent_id`) that is still `open` becomes `in-progress` too, through the same
+write-then-reload-and-revert step, and the command prints which. Landing a task
+does not propagate anything.
+
 **The note is offered, never required.** `--note` files the note, its
 `annotates` row and its area tag in one step, so recording the transition is
 cheaper than skipping it; a status change without one prints the `docs:new`
@@ -197,7 +202,18 @@ the list) — and **everything under each one**, read without searching:
 - the **tree**: every document reached by `parent_id`, however deep;
 - **linked** tasks: joined to the main task or anything in its tree by
   `implements` or `blocked_on`, in either direction;
-- the newest note in the tree, so what moved last is on the first screen.
+- a computed **last worked** time (nothing stored): for every document, the
+  newest of (a) a git commit whose message names its whole id, (b) the `at` of
+  a note annotating it, or (c) its own `at` (the day it was filed) — and for a
+  tree, the newest over the main task and all its descendants, remembering which
+  document and which source (`commit`, `note` or `filed`) gave it.
+
+`docs:now` orders the current main tasks newest-first by last worked (ties keep
+registry order), orders siblings inside each tree by their own subtree's
+last-worked time (newest first, `in-progress` before `open` on a tie), prints
+the tree's `Last worked` in the header, and shows a short age on each task
+(`today`, `2d ago`, or the date when older than a month). Finished tasks stay
+hidden unless `--all`.
 
 **File subtasks with `--parent <main task>`**, not `--on`: `--on` writes
 `relates_to`, which the tree does not follow. `docs:new` lists the current tasks
