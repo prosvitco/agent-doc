@@ -25,6 +25,7 @@ import { join } from "node:path";
 
 import { areas, carriesEntries, docTypes, noteTypes, priorities } from "./docs-taxonomy.mjs";
 import { DATA, DOCS, SUMMARY_PLACEHOLDER, claimId, load, recordId, resolveOrExit, today } from "./docs-lib.mjs";
+import { clip } from "./docs-current.mjs";
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -66,7 +67,7 @@ if (!(status in spec.status)) {
 // Load once, up front: `--parent` and `--on` name documents that must already
 // exist, and both are resolved before anything is written. Resolving after the
 // claim would mean a typo leaves a filed document behind to clean up.
-const { byId } = load();
+const { byId, current } = load();
 
 const parentArg = arg("parent");
 // No digit-stripping. The old line was `String(parent).replace(/\D/g, "")`,
@@ -172,4 +173,11 @@ if (onId) {
 
 console.log(`${kind}/${id} — ${title}\n`);
 for (const c of created) console.log(`  ${c}`);
+// A task filed with no parent hangs off nothing, and that is how work gets lost from
+// under the task it belongs to. Say where it could go, while it is still easy to say.
+if (kind === "task" && !parentId && current.length) {
+  console.log(`\n  not under a parent. Current tasks — if this belongs to one, refile it there:`);
+  for (const c of current) console.log(clip(`    --parent ${c.task}   ${byId.get(c.task)?.title ?? ""}`, 110));
+}
+
 console.log(`\n  npm run docs:show -- --id ${id}`);

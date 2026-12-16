@@ -32,6 +32,7 @@ The commands, in the order you meet them:
 
 | | |
 |---|---|
+| `docs:now` | what is being worked on: the current main tasks with everything under them — start here |
 | `docs:show` | read — one document assembled in full, or a filtered list (`--type`, `--area`, `--status`, `--on`, `--summary`) |
 | `docs:new` | file a document; the ID is minted, never typed — `--on <ID>` links it immediately |
 | `docs:set` | change fields on an existing document |
@@ -46,6 +47,9 @@ Ground rules:
 - **`skill-docs-model` is the skill** that explains the whole model — read it
   (`docs:show -- --id skill-docs-model`) before filing anything for the first
   time.
+- **Start a session with `docs:now`**, then file subtasks of a current task with
+  `docs:new -- task "…" --parent <id>`, not `--on`. When it asks whether a finished
+  main task should come off the list, put that question to the user.
 - **Before starting a task**, check `docs:show` for rules, tasks and notes
   linked to the area you are about to touch.
 - **IDs are minted by `docs:new`, never typed or guessed.** They look like

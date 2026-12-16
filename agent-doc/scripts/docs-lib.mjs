@@ -41,6 +41,7 @@ import {
 
 import { BUILTIN, BUILTIN_ID, entryPath } from "./docs-builtin.mjs";
 import { DATA, DOCS, ID_RE, ROOT, ledger, legacyMap } from "./docs-id.mjs";
+import { currentProblems, readCurrent, readWorking } from "./docs-current.mjs";
 
 export { DOCS, ROOT };
 export * from "./docs-id.mjs";
@@ -208,6 +209,12 @@ export function load() {
     }
   }
 
+  // ---- the current main tasks (docs-current.mjs) -------------------------
+  const current = readCurrent(fail);
+  for (const p of currentProblems(current, byId)) fail(p);
+  const working = readWorking(fail);
+  for (const p of currentProblems(working, byId, "working.jsonl", "worked on")) fail(p);
+
   // singular rels
   for (const rel of singularRels) {
     const seen = new Map();
@@ -278,7 +285,7 @@ export function load() {
     if (byId.has(old_)) fail(`legacy-ids.jsonl: '${old_}' is also a live id — the map would shadow it`);
   }
 
-  return { byId, links, tags, problems, legacy };
+  return { byId, links, tags, problems, legacy, current, working };
 }
 
 // ---------------------------------------------------------------------------

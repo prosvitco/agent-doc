@@ -43,7 +43,12 @@
 // So the field write always happens, and a status change without `--note` prints
 // what is missing and the command that fixes it.
 //
-// SCOPE: `status` and `priority`. Title, area tags and links are deliberately
+// `parent_id` is a field too — hierarchy is a tree the loader validates, not a pivot row
+// — so `--parent <id>` moves a document under another (`--parent none` takes it out).
+// Without it a document could only be given a parent the moment it was filed, and work
+// filed loose could never be gathered under the task it belongs to.
+//
+// SCOPE: `status`, `priority` and `parent_id`. Title, area tags and links are deliberately
 // out — tags and links are pivot ROWS, not fields, and bundling them turns a
 // small command into a general editor.
 
@@ -54,6 +59,7 @@ import { fileURLToPath } from "node:url";
 
 import { docTypes, priorities } from "./docs-taxonomy.mjs";
 import { DATA, load, resolveId, resolveOrExit } from "./docs-lib.mjs";
+import { offerRemoval, readWorking, readyMains, writeWorking } from "./docs-current.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -67,12 +73,13 @@ function arg(name) {
 const target = process.argv[2];
 
 if (!target || target.startsWith("--")) {
-  console.error(`usage: npm run docs:set -- <id> [--status <s>] [--priority <p>] [--note "<why>"]
+  console.error(`usage: npm run docs:set -- <id> [--status <s>] [--priority <p>] [--parent <id>|none] [--note "<why>"]
 
   <id>             full or any unambiguous prefix — \`k3f\` for \`task-k3f9x2\`
 
   --status <s>     validated against THIS document's type — each type owns its own enum
   --priority <p>   ${Object.keys(priorities).join(" | ")}
+  --parent <id>    move it under another document (any unambiguous prefix); \`none\` takes it out of its tree
   --note "<why>"   file a note recording the change, linked to the document
 
 Only fields. Titles, area tags and links are not fields — see \`docs:new\`.`);
@@ -130,19 +137,28 @@ if (priority !== undefined) {
   }
   wanted.push(["priority", priority]);
 }
+const parent = arg("parent");
+if (parent !== undefined) {
+  if (parent === true) {
+    console.error(`--parent takes a document id, or \`none\`: --parent task-k3f9x2`);
+    process.exit(1);
+  }
+  // `undefined` is "no parent": the write below deletes the field rather than storing null.
+  wanted.push(["parent_id", parent === "none" ? undefined : resolveOrExit(parent, load().byId)]);
+}
 const note = arg("note");
 if (note === true) {
   console.error(`--note takes the text of the note: --note "what changed and why"`);
   process.exit(1);
 }
 if (!wanted.length) {
-  console.error(`nothing to set — pass --status and/or --priority.\n\n  npm run docs:show -- --id ${id}`);
+  console.error(`nothing to set — pass --status, --priority and/or --parent.\n\n  npm run docs:show -- --id ${id}`);
   process.exit(1);
 }
 
 const changes = wanted.filter(([k, v]) => doc[k] !== v);
 if (!changes.length) {
-  console.log(`${doc.type}/${id} already has ${wanted.map(([k, v]) => `${k}=${v}`).join(", ")} — nothing written.`);
+  console.log(`${doc.type}/${id} already has ${wanted.map(([k, v]) => `${k}=${v ?? "(unset)"}`).join(", ")} — nothing written.`);
   process.exit(0);
 }
 
@@ -157,7 +173,7 @@ if (!changes.length) {
 // bad value written by hand is a use for this command, not a case to refuse.
 const before = new Set(load().problems);
 
-for (const [k, v] of changes) doc[k] = v;
+for (const [k, v] of changes) { if (v === undefined) delete doc[k]; else doc[k] = v; }
 writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`);
 
 const introduced = load().problems.filter((p) => !before.has(p));
@@ -171,7 +187,7 @@ if (introduced.length) {
 
 const was = JSON.parse(original);
 console.log(`${doc.type}/${id} — ${doc.title}\n`);
-for (const [k, v] of changes) console.log(`  ${k.padEnd(9)} ${was[k] ?? "(unset)"} → ${v}`);
+for (const [k, v] of changes) console.log(`  ${k.padEnd(9)} ${was[k] ?? "(unset)"} → ${v ?? "(unset)"}`);
 
 // ---- the trail -------------------------------------------------------------
 //
@@ -214,6 +230,25 @@ if (note) {
   all. Pass --note next time, or file it now — the same thing, after the fact:
 
   npm run docs:new -- note "why it moved" --kind status --on ${id} --area ${area ?? "<area>"}`);
+}
+
+// A status change is the moment a current main task can become complete — it, or the
+// last open task under it, was just landed or parked. Ask now: nothing else will notice.
+if (statusChanged) {
+  // The working flag means in-progress. A task that left it — landed, parked, back to open — is not
+  // being worked on, and a flag that says so is the lie it exists to stop.
+  if (doc.status !== "in-progress") {
+    const flagged = readWorking();
+    if (flagged.some((w) => w.task === id)) {
+      writeWorking(flagged.filter((w) => w.task !== id));
+      console.log(`\n  ${id} is no longer flagged as working now.`);
+    }
+  }
+  const { byId, current } = load();
+  await offerRemoval(current, byId);
+  for (const { main, subtasks } of readyMains(current, byId)) {
+    console.log(`\n  every one of the ${subtasks} subtask(s) of current ${main.id} is now landed or parked, and it is still ${main.status}: is it done?\n  npm run docs:set -- ${main.id} --status landed`);
+  }
 }
 
 console.log(`\n  npm run docs:check`);

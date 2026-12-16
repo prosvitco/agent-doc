@@ -29,6 +29,7 @@ import { join } from "node:path";
 
 import { areas, carriesEntries, docTypes, linkRels, noteTypes, priorities } from "./docs-taxonomy.mjs";
 import { DOCS, entryPath, load, proseFileOf, relationsOf, resolveId, summaryOf } from "./docs-lib.mjs";
+import { treeOf } from "./docs-current.mjs";
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -52,7 +53,7 @@ if (type && !(type in docTypes)) {
   process.exit(1);
 }
 
-const { byId, links, problems, legacy } = load();
+const { byId, links, problems, legacy, current, working } = load();
 if (problems.length) {
   console.error(`docs — ${problems.length} problem(s); run \`npm run docs:check\`\n`);
   for (const p of problems.slice(0, 5)) console.error(`  ${p}`);
@@ -77,6 +78,8 @@ function showOne(r) {
   out.push(
     `\`${r.type}\` · \`${r.status}\` · ${r.areas.map((a) => `\`${a}\``).join(" ")}` +
       (r.priority ? ` · **${r.priority}**` : "") +
+      (current.some((c) => c.task === r.id) ? " · **current**" : "") +
+      (working.some((w) => w.task === r.id) ? " · **working now**" : "") +
       (r.source && r.source.system !== "local"
         ? ` · from **${r.source.system}**${r.source.url ? ` ([source](${r.source.url}))` : ""}`
         : ""),
@@ -87,6 +90,10 @@ function showOne(r) {
   const summary = summaryOf(r, byId, links);
   const ledeFile = summary ? proseFileOf(r, byId, links) : undefined;
   if (summary) out.push("", `> ${summary}`);
+
+  // Which current main task this belongs to, if any — the context a bare id lacks.
+  const under = current.find((c) => c.task !== r.id && treeOf(c.task, byId).some((t) => t.doc.id === r.id));
+  if (under) out.push("", `Under current task ${describe(under.task)}`);
 
   const children = [...byId.values()].filter((x) => x.parent_id === r.id);
   if (r.parent_id || children.length) {

@@ -75,6 +75,19 @@ CREATE TABLE report_entry (
   PRIMARY KEY (report_id, idx)
 );
 
+-- the current main tasks (current.jsonl), pos = the order they were added
+CREATE TABLE current (
+  task TEXT PRIMARY KEY REFERENCES resource(id),
+  pos  INTEGER NOT NULL,
+  at   TEXT
+);
+
+-- the tasks flagged as being worked on now (working.jsonl)
+CREATE TABLE working (
+  task TEXT PRIMARY KEY REFERENCES resource(id),
+  at   TEXT
+);
+
 CREATE INDEX link_to ON link("to", rel);
 CREATE INDEX res_parent ON resource(parent_id);
 `;
@@ -84,7 +97,7 @@ CREATE INDEX res_parent ON resource(parent_id);
 // at a fixed path took minutes to build here (every INSERT its own synced
 // transaction) and left `.docs.db-journal` in `git status` while it ran.
 export function build() {
-  const { byId, links, tags, problems } = load();
+  const { byId, links, tags, problems, current, working } = load();
   if (problems.length) {
     console.error(`docs:db — model has ${problems.length} problem(s); run \`npm run docs:check\``);
     for (const p of problems.slice(0, 5)) console.error(`  ${p}`);
@@ -126,6 +139,12 @@ export function build() {
   }
   const insTag = db.prepare("INSERT INTO tag VALUES (?,?,?)");
   for (const t of tags) insTag.run(t.doc, t.axis, t.value);
+
+  const insCurrent = db.prepare("INSERT INTO current (task,pos,at) VALUES (?,?,?)");
+  current.forEach((c, i) => insCurrent.run(c.task, i + 1, c.at ?? null));
+
+  const insWorking = db.prepare("INSERT INTO working (task,at) VALUES (?,?)");
+  for (const w of working) insWorking.run(w.task, w.at ?? null);
 
   const insLink = db.prepare(`INSERT INTO link ("from",rel,"to") VALUES (?,?,?)`);
   for (const l of links) insLink.run(l.from, l.rel, l.to);

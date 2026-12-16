@@ -14,8 +14,9 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
 import { DOCS, load, proseFileOf, summaryOf } from "./docs-lib.mjs";
+import { currentWarnings, workingWarnings } from "./docs-current.mjs";
 
-const { byId, links, problems } = load();
+const { byId, links, problems, current, working } = load();
 
 const git = (args, input) => {
   try {
@@ -86,3 +87,9 @@ const unsummarised = [...byId.values()]
 if (unsummarised.length) {
   console.log(`  ${unsummarised.length} document(s) with prose have no summary written (a blockquote under the heading): ${unsummarised.join(" ")}`);
 }
+
+// The current list is the user's own choice of focus, so what is wrong with it is
+// said, not failed: a landed main task is a decision (take it off, or keep it
+// while its subtasks finish) that `docs:now` puts to whoever is at the keyboard.
+for (const w of currentWarnings(current, byId)) console.log(`  current: ${w}`);
+for (const w of workingWarnings(working, byId)) console.log(`  working: ${w}`);

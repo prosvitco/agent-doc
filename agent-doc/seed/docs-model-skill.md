@@ -1,11 +1,11 @@
 # Read and file documentation
 
 > All documentation here is one normalised model, not a folder of markdown.
-> Nine commands cover reading, filing, updating, linking, removing and
-> validating it, and the ID is always minted, never typed.
+> Ten commands cover reading, filing, updating, linking, removing,
+> validating and focusing it, and the ID is always minted, never typed.
 
 All documentation in this tree is **one normalised model**, not a folder of
-markdown. Eight commands cover everything; you never need the schema, you never
+markdown. Ten commands cover everything; you never need the schema, you never
 hand-assemble a document from the JSON, and you never hand-edit it either.
 
 ## Read
@@ -100,9 +100,10 @@ and its title is the honest answer.
 ```bash
 npm run docs:set -- 10 --status landed --note "what moved and why"
 npm run docs:set -- 10 --priority high
+npm run docs:set -- 10 --parent task-k3f9x2   # move it under another document; --parent none takes it out
 ```
 
-Fields only — `status` and `priority`. Titles, areas and links are not fields;
+Fields only — `status`, `priority` and `parent_id`. Titles, areas and links are not fields;
 areas and links are pivot rows, and bundling them would turn a small command
 into a general editor.
 
@@ -176,6 +177,43 @@ document necessarily deletes any report whose only subject was that document —
 leaving it would produce a model that cannot validate. It happens automatically
 and is printed. Anything *else* pointing at a target blocks and names itself: a
 dangling reference is a decision for a person, not a default.
+
+## What is being worked on now
+
+```bash
+npm run docs:now                      # the current main tasks, each with its whole tree
+npm run docs:now -- add k3f           # make a task current
+npm run docs:now -- rm k3f            # take it off
+npm run docs:now -- --all             # include what is landed or parked
+npm run docs:now -- --related         # include tasks that only `relates_to` them
+```
+
+Open work buries itself: hundreds of open tasks, umbrella tasks that sit in
+`in-progress` for months, subtasks filed with `--on` and so attached to nothing.
+**`docs:now` is the short list a person chose** — two or three main tasks, kept in
+the project's `docs/data/current.jsonl` (the kit holds the code, the project holds
+the list) — and **everything under each one**, read without searching:
+
+- the **tree**: every document reached by `parent_id`, however deep;
+- **linked** tasks: joined to the main task or anything in its tree by
+  `implements` or `blocked_on`, in either direction;
+- the newest note in the tree, so what moved last is on the first screen.
+
+**File subtasks with `--parent <main task>`**, not `--on`: `--on` writes
+`relates_to`, which the tree does not follow. `docs:new` lists the current tasks
+when it files a task with no parent, for exactly this reason.
+
+**A main task is complete** when it and every task in its tree are landed or
+parked. That is the moment the list goes stale and nothing else notices, so
+whoever finishes the work is **asked** — by `docs:set --status` when that change
+completed it, and by `docs:now`. A terminal asks `y/N`. Without one (an agent, a
+pipe) the question is printed with the command that answers it, and **nothing is
+removed: relay the question to the person, do not answer it** — `docs:now -- rm
+<id>` for one, `--prune` for every complete one. `docs:check` reports it too,
+as a line, never a failure.
+
+More than three current tasks is said, not refused; a task cannot be current
+under another current task (one level of main task).
 
 ## Check and query
 

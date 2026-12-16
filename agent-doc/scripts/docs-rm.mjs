@@ -138,9 +138,11 @@ const prune = (file, keep) => {
 };
 const droppedLinks = prune("links.jsonl", (l) => !doomed.has(l.from) && !doomed.has(l.to));
 const droppedTags = prune("tags.jsonl", (t) => !doomed.has(t.doc));
+// A removed task cannot stay current: the row would name nothing.
+const droppedCurrent = prune("current.jsonl", (c) => !doomed.has(c.task)) + prune("working.jsonl", (c) => !doomed.has(c.task));
 
 for (const r of removed) console.log(`\n  removed ${r}`);
-console.log(`\n  ${droppedLinks} link row(s), ${droppedTags} tag row(s) pruned`);
+console.log(`\n  ${droppedLinks} link row(s), ${droppedTags} tag row(s) pruned` + (droppedCurrent ? `, and ${droppedCurrent} taken off the current and working lists` : ""));
 // This claim used to be false. `nextId()` scanned the live directory for its
 // maximum, so deleting the highest-numbered document handed its number straight
 // back to the next one filed. Nothing is pruned from `docs/data/ids.jsonl` — not

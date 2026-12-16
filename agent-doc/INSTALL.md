@@ -111,6 +111,7 @@ a symlink cannot.
 | | |
 |---|---|
 | `scripts/` | the `docs-*.mjs` commands, run by every project from the kit's checkout |
+| `test/` | the kit's own tests (`npm test` in this folder), run against a throwaway project |
 | `docs/taxonomy.mjs` | the general vocabularies; a project's areas and types are its `agent-doc.json`'s (`scripts/docs-taxonomy.mjs` merges them) |
 | `AGENTS.md.example` | starting point for the target project's `AGENTS.md` |
 | `seed/docs-model-skill.md` | the text of `skill-docs-model`, the kit's own document |

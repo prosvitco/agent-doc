@@ -11,6 +11,7 @@ export const COMMANDS = {
   "docs:check": "docs-check.mjs",
   "docs:db": "docs-db.mjs",
   "docs:query": "docs-query.mjs",
+  "docs:now": "docs-now.mjs",
   "docs:rm": "docs-rm.mjs",
   "docs:migrate": "docs-migrate.mjs",
   "docs:vocab": "docs-vocab.mjs",
