@@ -44,10 +44,10 @@ export const CURRENT_FILE = join(DATA, "current.jsonl");
 export const MAX_CURRENT = 3;
 
 /** A task in one of these needs nothing more done. */
-export const FINISHED = new Set(["landed", "parked"]);
+export const FINISHED = new Set(["landed", "parked", "cancelled", "superseded"]);
 
 /** In the order they are worth looking at: what is under way first, what is over last. */
-const STATUS_ORDER = { "in-progress": 0, open: 1, landed: 2, parked: 3 };
+const STATUS_ORDER = { "in-progress": 0, open: 1, landed: 2, parked: 3, cancelled: 4, superseded: 5 };
 
 /** The rows of a one-task-per-line list, in file order; `fail` is told about each bad line. */
 function readRows(file, name, fail) {

@@ -241,6 +241,8 @@ export function load() {
   // validator — the exact "edit the data until the check passes" move this model
   // exists to make unnecessary. A resolved blocker is history, and history stays.
   const FINISHED = { task: "landed", rule: "active", question: "resolved" };
+  // A task closed without landing (cancelled, superseded) is no longer a blocker either.
+  const lifted = (d) => d.status === FINISHED[d.type] || (d.type === "task" && (d.status === "cancelled" || d.status === "superseded"));
   for (const l of links.filter((x) => x.rel === "blocked_on")) {
     const from = byId.get(l.from);
     const to = byId.get(l.to);
@@ -248,7 +250,7 @@ export function load() {
     // A type with no terminal status (design, skill, guide, note, report) is
     // never "finished", so blocking a landed task on one still fails. That is
     // deliberate: those types do not complete, so the block cannot have lifted.
-    if (from.status === FINISHED[from.type] && to.status !== FINISHED[to.type]) {
+    if (from.status === FINISHED[from.type] && !lifted(to)) {
       fail(`${from.file}: status=${from.status} but still blocked_on ${l.to} (${to.type}/${to.status})`);
     }
   }

@@ -107,12 +107,12 @@ ordered.forEach(({ row, lw }, i) => {
   const main = byId.get(row.task);
   const tree = treeOf(main.id, byId, index);
   const t = tally(main, tree);
-  const parts = ["in-progress", "open", "landed", "parked"].filter((s) => t.by[s]).map((s) => `${t.by[s]} ${s}`);
+  const parts = ["in-progress", "open", "landed", "parked", "cancelled", "superseded"].filter((s) => t.by[s]).map((s) => `${t.by[s]} ${s}`);
   const lastWorkedPart = lw ? ` · Last worked: ${lw.doc} on ${lw.at} (${lw.source})` : "";
   console.log(`${i + 1}. ${line(0, main)}`);
   console.log(`   ${t.total} task(s): ${parts.join(" · ")} · current since ${row.at ?? "?"}${lastWorkedPart}`);
   if (!FINISHED.has(main.status) && t.total > 1 && t.finished === t.total - 1) {
-    console.log(`   all ${t.total - 1} subtask(s) are ${t.by.parked ? "landed or parked" : "landed"} and this one is still ${main.status} — is it done?  npm run docs:set -- ${main.id} --status landed`);
+    console.log(`   all ${t.total - 1} subtask(s) are ${t.by.parked || t.by.cancelled || t.by.superseded ? "landed or closed" : "landed"} and this one is still ${main.status} — is it done?  npm run docs:set -- ${main.id} --status landed`);
   }
 
   // A task inside the tree whose own subtasks are all landed or parked while it is not: the same

@@ -111,7 +111,11 @@ into a general editor.
 owns its status enum. The value then has to survive the whole model: `docs:set`
 re-loads after writing and **reverts** if the change broke something a single
 field cannot see — a task cannot be `landed` while it is still `blocked_on`
-anything. A value that is already wrong is not a blocker, because repairing one
+anything. A task has six statuses: `open`, `in-progress`, `landed`, and three that end
+it without finishing the work — `parked` (wanted, but later or waiting on
+something), `cancelled` (not needed anymore; a note says why) and `superseded`
+(replaced; a `supersedes` link says by what). `parked` means only "later", so a
+list of parked tasks is a list of work that is still wanted. A value that is already wrong is not a blocker, because repairing one
 is a use for this command.
 
 Setting a task to `in-progress` **propagates upward**: every ancestor task (by
@@ -189,7 +193,7 @@ dangling reference is a decision for a person, not a default.
 npm run docs:now                      # the current main tasks, each with its whole tree
 npm run docs:now -- add k3f           # make a task current
 npm run docs:now -- rm k3f            # take it off
-npm run docs:now -- --all             # include what is landed or parked
+npm run docs:now -- --all             # include what is finished
 npm run docs:now -- --related         # include tasks that only `relates_to` them
 ```
 
@@ -219,8 +223,8 @@ hidden unless `--all`.
 `relates_to`, which the tree does not follow. `docs:new` lists the current tasks
 when it files a task with no parent, for exactly this reason.
 
-**A main task is complete** when it and every task in its tree are landed or
-parked. That is the moment the list goes stale and nothing else notices, so
+**A main task is complete** when it and every task in its tree are finished (landed, parked,
+cancelled or superseded). That is the moment the list goes stale and nothing else notices, so
 whoever finishes the work is **asked** — by `docs:set --status` when that change
 completed it, and by `docs:now`. A terminal asks `y/N`. Without one (an agent, a
 pipe) the question is printed with the command that answers it, and **nothing is

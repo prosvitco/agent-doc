@@ -425,3 +425,21 @@ test("with no git repository, docs:now falls back to notes and filed dates, and 
     assert.ok(r.out.indexOf(sibProg) < r.out.indexOf(sibOpen), `expected ${sibProg} before ${sibOpen} on tie:\n${r.out}`);
   } finally { p.done(); }
 });
+
+test("cancelled and superseded are task statuses that count as finished, and parked is only deferred", () => {
+  const p = project();
+  try {
+    const main = p.file("task", "Main");
+    assert.equal(p.run("now", "add", main).code, 0);
+    const a = p.file("task", "Dropped", "--parent", main);
+    const b = p.file("task", "Replaced", "--parent", main);
+    assert.equal(p.run("set", a, "--status", "cancelled").code, 0);
+    assert.equal(p.run("set", b, "--status", "superseded").code, 0);
+    assert.equal(statusOf(p.root, a), "cancelled");
+    assert.equal(statusOf(p.root, b), "superseded");
+    assert.match(p.run("now").out, /1 cancelled · 1 superseded/);
+    assert.match(p.run("now").out, /all 2 subtask\(s\) are landed or closed/);
+    assert.notEqual(p.run("set", a, "--status", "nonsense").code, 0);
+    assert.match(p.run("vocab").out, /cancelled/);
+  } finally { p.done(); }
+});

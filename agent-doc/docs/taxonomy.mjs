@@ -51,7 +51,9 @@ export const docTypes = {
       open: "filed, not started",
       "in-progress": "partially built",
       landed: "complete",
-      parked: "deferred, absorbed or superseded",
+      parked: "deferred: wanted, but not now, or waiting on something",
+      cancelled: "not needed anymore, will not be done — a note says why",
+      superseded: "replaced by another task, decision or change — a `supersedes` link says by what",
     },
   },
   rule: {
