@@ -53,12 +53,12 @@
 // small command into a general editor.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { docTypes, priorities } from "./docs-taxonomy.mjs";
-import { DATA, load, resolveId, resolveOrExit } from "./docs-lib.mjs";
+import { carriesEntries, docTypes, mayCarry, priorities, projectAxes, projectFields } from "./docs-taxonomy.mjs";
+import { DATA, DOCS, claimId, load, recordId, resolveId, resolveOrExit, today } from "./docs-lib.mjs";
 import { offerRemoval, readyMains } from "./docs-current.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -81,6 +81,7 @@ if (!target || target.startsWith("--")) {
   --priority <p>   ${Object.keys(priorities).join(" | ")}
   --parent <id>    move it under another document (any unambiguous prefix); \`none\` takes it out of its tree
   --note "<why>"   file a note recording the change, linked to the document
+  --prose-from <f> file or replace the document's prose (a task's spec) with the text of <f>${[...Object.keys(projectAxes), ...Object.keys(projectFields)].map((n) => `\n  --${n} <value>`).join("")}
 
 Only fields. Titles, area tags and links are not fields — see \`docs:new\`.`);
   process.exit(1);
@@ -151,13 +152,34 @@ if (note === true) {
   console.error(`--note takes the text of the note: --note "what changed and why"`);
   process.exit(1);
 }
-if (!wanted.length) {
-  console.error(`nothing to set — pass --status, --priority and/or --parent.\n\n  npm run docs:show -- --id ${id}`);
+// The project's own fields go on the document, its axes into tags.jsonl; --prose-from writes a file.
+const valuesOf = (name) => process.argv.flatMap((a, i) => (a === `--${name}` ? [process.argv[i + 1]] : []));
+const refuse = (line) => { console.error(line); process.exit(1); };
+for (const [name, field] of Object.entries(projectFields)) {
+  const given = valuesOf(name);
+  if (!given.length) continue;
+  if (!mayCarry(field, doc.type)) refuse(`a ${doc.type} does not carry --${name}`);
+  if (given.some((v) => !v || v.startsWith("--"))) refuse(`--${name} takes a text`);
+  if (!field.list && given.length > 1) refuse(`--${name} is given once`);
+  wanted.push([name, field.list ? given : given[0]]);
+}
+const retag = [];
+for (const [name, axis] of Object.entries(projectAxes)) {
+  const [value] = valuesOf(name);
+  if (value === undefined) continue;
+  if (!mayCarry(axis, doc.type)) refuse(`a ${doc.type} does not carry --${name}`);
+  if (!(value in axis.values)) refuse(`--${name} must be one of: ${Object.keys(axis.values).join(", ")}`);
+  if (load().byId.get(id)?.axes?.[name] !== value) retag.push([name, value]);
+}
+const proseFrom = arg("prose-from");
+if (proseFrom === true || (proseFrom !== undefined && !existsSync(proseFrom))) refuse(`--prose-from takes a file that exists`);
+if (!wanted.length && !valuesOf("prose-from").length && !Object.keys(projectAxes).some((n) => valuesOf(n).length)) {
+  console.error(`nothing to set — pass --status, --priority, --parent and/or --prose-from.\n\n  npm run docs:show -- --id ${id}`);
   process.exit(1);
 }
 
-const changes = wanted.filter(([k, v]) => doc[k] !== v);
-if (!changes.length) {
+const changes = wanted.filter(([k, v]) => JSON.stringify(doc[k]) !== JSON.stringify(v));
+if (!changes.length && !retag.length && proseFrom === undefined) {
   console.log(`${doc.type}/${id} already has ${wanted.map(([k, v]) => `${k}=${v ?? "(unset)"}`).join(", ")} — nothing written.`);
   process.exit(0);
 }
@@ -200,6 +222,52 @@ if (doc.type === "task" && changes.some(([k, v]) => k === "status" && v === "in-
   }
 }
 
+// Every file this write touches is saved first, so a refused write puts all of them back.
+const saved = new Map();
+const save = (file) => { if (!saved.has(file)) saved.set(file, existsSync(file) ? readFileSync(file, "utf8") : null); };
+
+if (retag.length) {
+  const tagFile = join(DATA, "tags.jsonl");
+  save(tagFile);
+  const names = new Set(retag.map(([name]) => name));
+  const kept = (saved.get(tagFile) ?? "").split("\n").filter((l) => l.trim()).filter((l) => {
+    const t = JSON.parse(l);
+    return !(t.doc === id && names.has(t.axis));
+  });
+  writeFileSync(tagFile, [...kept, ...retag.map(([axis, value]) => JSON.stringify({ doc: id, axis, value }))].join("\n") + "\n");
+}
+
+// The prose sits at reports/<type>/<id>/index.md, as `docs:new --prose` puts it, so a tool can name a
+// task's spec from its id. A type without entries gets the report that holds it, filed once.
+let proseNote = null;
+if (proseFrom !== undefined) {
+  const text = readFileSync(proseFrom, "utf8");
+  const rel = join("reports", doc.type, id, "index.md");
+  const file = join(DOCS, rel);
+  save(file);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  proseNote = `docs/${rel}`;
+  const entry = { type: "prose", note: doc.title, file: rel };
+  if (carriesEntries(doc.type)) {
+    if (!(doc.entries ?? []).some((e) => e.file === rel)) doc.entries = [...(doc.entries ?? []), entry];
+  } else {
+    const { byId } = load();
+    const held = [...byId.values()].some((r) => r.type === "report" && (r.entries ?? []).some((e) => e.file === rel));
+    if (!held) {
+      const at = today();
+      const { id: rid, path: rpath } = claimId("report");
+      for (const f of [rpath, join(DATA, "links.jsonl"), join(DATA, "tags.jsonl"), join(DATA, "ids.jsonl")]) save(f);
+      saved.set(rpath, null);
+      writeFileSync(rpath, `${JSON.stringify({ id: rid, type: "report", title: `Spec: ${doc.title}`, status: "draft", at, entries: [entry] }, null, 2)}\n`);
+      recordId(rid, at);
+      appendFileSync(join(DATA, "links.jsonl"), `${JSON.stringify({ from: rid, rel: "documents", to: id })}\n`);
+      for (const area of byId.get(id)?.areas ?? []) appendFileSync(join(DATA, "tags.jsonl"), `${JSON.stringify({ doc: rid, axis: "area", value: area })}\n`);
+      proseNote += `  (${rid} documents ${id})`;
+    }
+  }
+}
+
 writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`);
 for (const a of propagated) writeFileSync(a.path, `${JSON.stringify(a.doc, null, 2)}\n`);
 
@@ -207,6 +275,10 @@ const introduced = load().problems.filter((p) => !before.has(p));
 if (introduced.length) {
   writeFileSync(path, original);
   for (const a of propagated) writeFileSync(a.path, a.original);
+  for (const [file, text] of saved) {
+    if (text === null) rmSync(file, { force: true });
+    else writeFileSync(file, text);
+  }
   console.error(`REVERTED — that change makes the model invalid:\n`);
   for (const p of introduced) console.error(`  ${p}`);
   console.error(`\n${id}.json is unchanged.`);
@@ -216,6 +288,8 @@ if (introduced.length) {
 const was = JSON.parse(original);
 console.log(`${doc.type}/${id} — ${doc.title}\n`);
 for (const [k, v] of changes) console.log(`  ${k.padEnd(9)} ${was[k] ?? "(unset)"} → ${v ?? "(unset)"}`);
+for (const [k, v] of retag) console.log(`  ${k.padEnd(9)} → ${v}`);
+if (proseNote) console.log(`  prose     ${proseNote}`);
 for (const a of propagated) console.log(`  ancestor  ${a.id}  open → in-progress  (${a.doc.title})`);
 
 // ---- the trail -------------------------------------------------------------

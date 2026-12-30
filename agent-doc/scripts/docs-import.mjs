@@ -21,7 +21,7 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { areas, carriesEntries, docTypes } from "./docs-taxonomy.mjs";
+import { areas, carriesEntries, docTypes, projectAxes } from "./docs-taxonomy.mjs";
 import { DATA, DOCS, load, recordId } from "./docs-lib.mjs";
 
 const arg = (name) => {
@@ -90,7 +90,8 @@ for (const id of chosen) {
     if (!existsSync(join(src, f))) problems.push(`${id}: its file ${f} is not in ${src}`);
     if (existsSync(join(DOCS, f))) problems.push(`${id}: ${f} is already here`);
   }
-  plan.push({ id, doc, areas: docAreas, files });
+  const axisTags = sourceTags.filter((t) => t.doc === id && t.axis in projectAxes);
+  plan.push({ id, doc, areas: docAreas, axisTags, files });
 }
 if (problems.length) {
   console.error(`nothing copied: ${problems.length} problem(s)\n`);
@@ -123,6 +124,7 @@ for (const p of plan) {
   writeFileSync(join(DATA, "docs", `${p.id}.json`), JSON.stringify(doc, null, 2) + "\n");
   recordId(p.id, doc.at);
   for (const a of p.areas) appendFileSync(join(DATA, "tags.jsonl"), JSON.stringify({ doc: p.id, axis: "area", value: a }) + "\n");
+  for (const t of p.axisTags) appendFileSync(join(DATA, "tags.jsonl"), JSON.stringify(t) + "\n");
   for (const f of p.files) {
     mkdirSync(dirname(join(DOCS, f)), { recursive: true });
     copyFileSync(join(src, f), join(DOCS, f));

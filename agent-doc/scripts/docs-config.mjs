@@ -10,6 +10,11 @@
 //   {
 //     "data": "agent-doc/docs",                // the folder holding data/ and reports/, from this file
 //     "areas": { "core": "what the area is" }, // closed; every document carries at least one
+//     "axes": {                                // optional: closed tag axes besides `area`
+//       "stage": { "values": { "atoms": "…" }, "types": ["task"], "required": ["task"] } },
+//     "fields": {                              // optional: fields a document may carry
+//       "goal":    { "describes": "…", "types": ["task"], "required": ["task"] },
+//       "success": { "describes": "…", "types": ["task"], "list": true } },
 //     "types": {                               // optional: types the kit does not have
 //       "ticket": { "heading": "Tickets", "blurb": "…", "status": { "open": "…", "done": "…" } }
 //     }
@@ -26,7 +31,14 @@ import { dirname, join, resolve } from "node:path";
 
 export const CONFIG_NAME = "agent-doc.json";
 
-const KEYS = new Set(["data", "areas", "types"]);
+const KEYS = new Set(["data", "areas", "types", "axes", "fields"]);
+const AXIS_KEYS = new Set(["values", "types", "required"]);
+const FIELD_KEYS = new Set(["describes", "types", "required", "list"]);
+// An axis or field is a `--flag` of docs:new and docs:set, so it cannot take a name they or a document already use.
+const RESERVED = new Set([
+  "id", "type", "title", "status", "priority", "source", "at", "kind", "entries", "parent_id", "areas", "axes",
+  "area", "parent", "on", "note", "url", "prose", "prose-from", "summary", "all", "no-prose",
+]);
 const TYPE_KEYS = new Set(["heading", "blurb", "status", "requires"]);
 
 function find(from) {
@@ -54,9 +66,19 @@ function read(file) {
     if (typeof spec?.heading !== "string" || typeof spec?.blurb !== "string") bad.push(`type '${name}' needs a 'heading' and a 'blurb'`);
     if (!spec?.status || typeof spec.status !== "object" || !Object.keys(spec.status).length) bad.push(`type '${name}' needs a 'status' object with at least one status`);
   }
+  const strings = (v) => v === undefined || (Array.isArray(v) && v.every((t) => typeof t === "string"));
+  for (const [kind, map, keys] of [["axis", json.axes ?? {}, AXIS_KEYS], ["field", json.fields ?? {}, FIELD_KEYS]]) {
+    for (const [name, spec] of Object.entries(map)) {
+      if (!/^[a-z][a-z-]*$/.test(name) || RESERVED.has(name)) bad.push(`${kind} '${name}': not a free lowercase name`);
+      for (const k of Object.keys(spec ?? {})) if (!keys.has(k)) bad.push(`${kind} '${name}': unknown key '${k}' (${[...keys].join(", ")})`);
+      if (!strings(spec?.types) || !strings(spec?.required)) bad.push(`${kind} '${name}': 'types' and 'required' are lists of type names`);
+      if (kind === "axis" && (!spec?.values || !Object.keys(spec.values).length)) bad.push(`axis '${name}' needs 'values': value → what it is`);
+    }
+  }
+  for (const name of Object.keys(json.fields ?? {})) if (name in (json.axes ?? {})) bad.push(`'${name}' is both an axis and a field`);
   if (bad.length) throw new Error(`${file}:\n  ${bad.join("\n  ")}`);
   const root = dirname(file);
-  return { file, root, data: resolve(root, json.data), areas, types: json.types ?? {} };
+  return { file, root, data: resolve(root, json.data), areas, types: json.types ?? {}, axes: json.axes ?? {}, fields: json.fields ?? {} };
 }
 
 const named = process.env.AGENT_DOC_CONFIG;

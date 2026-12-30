@@ -23,7 +23,13 @@ export const { noteTypes, linkRels, singularRels, reportEntryTypes, sourceSystem
 
 export const areas = config ? config.areas : kit.areas;
 export const docTypes = config ? { ...kit.docTypes, ...config.types } : kit.docTypes;
-export const tagAxes = { area: areas };
+/** The project's own closed tag axes and document fields (agent-doc.json); none without a config. */
+export const projectAxes = config?.axes ?? {};
+export const projectFields = config?.fields ?? {};
+export const tagAxes = { area: areas, ...Object.fromEntries(Object.entries(projectAxes).map(([name, spec]) => [name, spec.values])) };
+/** May a document of this type carry the axis or field, and must it. */
+export const mayCarry = (spec, type) => !spec.types || spec.types.includes(type) || (spec.required ?? []).includes(type);
+export const mustCarry = (spec, type) => (spec.required ?? []).includes(type);
 export const types = Object.keys(docTypes);
 
 /** Ask the capability, never the type name (see docs/taxonomy.mjs). */

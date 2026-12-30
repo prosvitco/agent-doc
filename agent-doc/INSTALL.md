@@ -78,6 +78,17 @@ Without one the kit reads its own folder, as it did before the file existed.
   kit's types, relationships, note kinds, priorities) is general and lives in the
   kit's `docs/taxonomy.mjs`.
 
+- `axes` is optional: closed tag axes besides `area`, one value per document.
+  `values` maps each value to what it is; `types` limits which types may carry
+  it (all, when left out); `required` names the types that must.
+- `fields` is optional: fields of the project's own on a document, with
+  `describes`, `types`, `required`, and `list: true` for a repeatable one.
+  Both become flags of `docs:new` and `docs:set`; an axis also filters `docs:show`.
+
+`docs:new … --prose-from <file>` and `docs:set <id> --prose-from <file>` file a
+document's prose at `reports/<type>/<id>/index.md`; for a type that carries no
+entries (a task's spec) the report that holds it is filed with it.
+
 `npm --prefix agent-doc run docs:vocab` prints what the project's commands accept,
 as JSON, for a tool that needs to know.
 

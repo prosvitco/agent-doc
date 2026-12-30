@@ -26,18 +26,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import {
-  areas,
-  carriesEntries,
-  docTypes,
-  priorities,
-  tagAxes,
-  linkRels,
-  noteTypes,
-  reportEntryTypes,
-  singularRels,
-  sourceSystems,
-} from "./docs-taxonomy.mjs";
+import { areas, carriesEntries, docTypes, priorities, tagAxes, linkRels, noteTypes, reportEntryTypes, singularRels, sourceSystems, mayCarry, mustCarry, projectAxes, projectFields } from "./docs-taxonomy.mjs";
 
 import { BUILTIN, BUILTIN_ID, entryPath } from "./docs-builtin.mjs";
 import { DATA, DOCS, ID_RE, ROOT, ledger, legacyMap } from "./docs-id.mjs";
@@ -109,7 +98,19 @@ export function load() {
         fail(`${file}: priority '${r.priority}' not one of ${Object.keys(priorities).join(", ")}`);
       }
       for (const k of Object.keys(r)) {
-        if (!KNOWN_FIELDS.has(k)) fail(`${file}: unknown field '${k}'`);
+        if (!KNOWN_FIELDS.has(k) && !(k in projectFields)) fail(`${file}: unknown field '${k}'`);
+      }
+      for (const [name, field] of Object.entries(projectFields)) {
+        const value = r[name];
+        if (value === undefined) {
+          if (mustCarry(field, r.type)) fail(`${file}: a ${r.type} requires '${name}'`);
+        } else if (!mayCarry(field, r.type)) {
+          fail(`${file}: a ${r.type} does not carry '${name}'`);
+        } else if (field.list
+          ? !Array.isArray(value) || !value.length || value.some((v) => typeof v !== "string" || !v)
+          : typeof value !== "string" || !value) {
+          fail(`${file}: '${name}' must be ${field.list ? "a list of texts" : "text"}`);
+        }
       }
       for (const req of spec.requires ?? []) {
         if (r[req] === undefined) fail(`${file}: a ${r.type} requires '${req}'`);
@@ -163,6 +164,14 @@ export function load() {
   for (const r of byId.values()) {
     r.areas = tags.filter((t) => t.doc === r.id && t.axis === "area").map((t) => t.value);
     if (r.areas.length === 0 && !r.builtin) fail(`${r.file}: no area — every document needs at least one`);
+    r.axes = {};
+    for (const [name, axis] of Object.entries(projectAxes)) {
+      const values = tags.filter((t) => t.doc === r.id && t.axis === name).map((t) => t.value);
+      if (values.length) r.axes[name] = values[0];
+      if (values.length > 1) fail(`${r.file}: more than one '${name}'`);
+      if (values.length && !mayCarry(axis, r.type)) fail(`${r.file}: a ${r.type} does not carry '${name}'`);
+      if (!values.length && !r.builtin && mustCarry(axis, r.type)) fail(`${r.file}: a ${r.type} requires '${name}'`);
+    }
   }
 
   // ---- the pivot ---------------------------------------------------------

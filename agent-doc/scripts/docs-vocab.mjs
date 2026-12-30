@@ -5,6 +5,6 @@
 // project's areas (docs-taxonomy.mjs). For a tool that must know what the model
 // accepts without importing the kit's scripts.
 
-import { areas, docTypes } from "./docs-taxonomy.mjs";
+import { areas, docTypes, projectAxes, projectFields } from "./docs-taxonomy.mjs";
 
-console.log(JSON.stringify({ areas, docTypes }, null, 2));
+console.log(JSON.stringify({ areas, docTypes, axes: projectAxes, fields: projectFields }, null, 2));

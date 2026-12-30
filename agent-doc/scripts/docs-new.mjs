@@ -20,10 +20,12 @@
 // `--on <ID>` writes the link row too, so a note or report is never orphaned —
 // the second half of filing that is easy to forget.
 
-import { mkdirSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { areas, carriesEntries, docTypes, noteTypes, priorities } from "./docs-taxonomy.mjs";
+import {
+  areas, carriesEntries, docTypes, mayCarry, mustCarry, noteTypes, priorities, projectAxes, projectFields,
+} from "./docs-taxonomy.mjs";
 import { DATA, DOCS, SUMMARY_PLACEHOLDER, claimId, load, recordId, resolveOrExit, today } from "./docs-lib.mjs";
 import { clip } from "./docs-current.mjs";
 
@@ -49,7 +51,8 @@ if (!spec || !title || title.startsWith("--")) {
   --parent <ID>    file this as a child of an existing document
   --source <sys>   asana | github | linear | figma  (default local)
   --url <url>      the external url, with --source
-  --prose          also create a prose file under reports/ and reference it`);
+  --prose          also create a prose file under reports/ and reference it
+  --prose-from <f> the same, with the text of the file <f>${[...Object.entries(projectAxes)].map(([n, a]) => `\n  --${n} <${Object.keys(a.values).join("|")}>`).join("")}${[...Object.entries(projectFields)].map(([n, f]) => `\n  --${n} "<${f.describes ?? "text"}>"${f.list ? "   once per value" : ""}`).join("")}`);
   process.exit(1);
 }
 
@@ -63,6 +66,36 @@ if (!(status in spec.status)) {
   console.error(`--status for a ${kind} must be one of: ${Object.keys(spec.status).join(", ")}`);
   process.exit(1);
 }
+
+// The project's own axes and fields, all checked before an id is claimed.
+const valuesOf = (name) => process.argv.flatMap((a, i) => (a === `--${name}` ? [process.argv[i + 1]] : []));
+const refuse = (line) => { console.error(line); process.exit(1); };
+const axisTags = [];
+for (const [name, axis] of Object.entries(projectAxes)) {
+  const [value] = valuesOf(name);
+  if (value === undefined) {
+    if (mustCarry(axis, kind)) refuse(`a ${kind} needs --${name}: one of ${Object.keys(axis.values).join(", ")}`);
+    continue;
+  }
+  if (!mayCarry(axis, kind)) refuse(`a ${kind} does not carry --${name}`);
+  if (!(value in axis.values)) refuse(`--${name} must be one of: ${Object.keys(axis.values).join(", ")}`);
+  axisTags.push([name, value]);
+}
+const fieldValues = {};
+for (const [name, field] of Object.entries(projectFields)) {
+  const given = valuesOf(name);
+  if (!given.length) {
+    if (mustCarry(field, kind)) refuse(`a ${kind} needs --${name}: ${field.describes ?? "text"}`);
+    continue;
+  }
+  if (!mayCarry(field, kind)) refuse(`a ${kind} does not carry --${name}`);
+  if (given.some((v) => !v || v.startsWith("--"))) refuse(`--${name} takes a text`);
+  if (!field.list && given.length > 1) refuse(`--${name} is given once`);
+  fieldValues[name] = field.list ? given : given[0];
+}
+const proseFrom = arg("prose-from");
+if (proseFrom === true || (proseFrom !== undefined && !existsSync(proseFrom))) refuse(`--prose-from takes a file that exists`);
+const proseText = proseFrom === undefined ? undefined : readFileSync(proseFrom, "utf8");
 
 // Load once, up front: `--parent` and `--on` name documents that must already
 // exist, and both are resolved before anything is written. Resolving after the
@@ -83,7 +116,7 @@ const onId = onArg && onArg !== true ? resolveOrExit(onArg, byId) : undefined;
 const { id, path } = claimId(kind);
 const at = today();
 
-const body = { id, type: kind, title, status, at };
+const body = { id, type: kind, title, status, at, ...fieldValues };
 const prio = arg("priority");
 if (prio && prio !== true) {
   if (!(prio in priorities)) {
@@ -120,13 +153,13 @@ const created = [];
 // referenced by nothing and invisible to `docs:show` — which is exactly what
 // happened the first time this command was used.
 let proseReport = null;
-if (arg("prose") === true) {
+if (arg("prose") === true || proseText !== undefined) {
   const rel = join("reports", kind, id, "index.md");
   mkdirSync(join(DOCS, "reports", kind, id), { recursive: true });
   // The stub carries the summary blockquote, because a convention that lives
   // only in the skill is one an author has to remember; one that is already in
   // the file is one they only have to fill in.
-  writeFileSync(join(DOCS, rel), `# ${title}\n\n> ${SUMMARY_PLACEHOLDER}\n\n_Write the reasoning here._\n`);
+  writeFileSync(join(DOCS, rel), proseText ?? `# ${title}\n\n> ${SUMMARY_PLACEHOLDER}\n\n_Write the reasoning here._\n`);
   created.push(`docs/${rel}`);
 
   if (carriesEntries(kind)) {
@@ -155,6 +188,9 @@ if (proseReport) {
 appendFileSync(join(DATA, "tags.jsonl"), `${JSON.stringify({ doc: id, axis: "area", value: area })}\n`);
 if (proseReport) {
   appendFileSync(join(DATA, "tags.jsonl"), `${JSON.stringify({ doc: proseReport, axis: "area", value: area })}\n`);
+}
+for (const [axis, value] of axisTags) {
+  appendFileSync(join(DATA, "tags.jsonl"), `${JSON.stringify({ doc: id, axis, value })}\n`);
 }
 
 // The file already exists — `claimId` created it empty to hold the id. This

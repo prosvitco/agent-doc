@@ -27,7 +27,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { areas, carriesEntries, docTypes, linkRels, noteTypes, priorities } from "./docs-taxonomy.mjs";
+import { areas, carriesEntries, docTypes, linkRels, noteTypes, priorities, projectAxes, projectFields } from "./docs-taxonomy.mjs";
 import { DOCS, entryPath, load, proseFileOf, relationsOf, resolveId, summaryOf } from "./docs-lib.mjs";
 import { treeOf } from "./docs-current.mjs";
 
@@ -77,6 +77,7 @@ function showOne(r) {
   out.push(`# ${r.type}/${r.id} — ${r.title}`, "");
   out.push(
     `\`${r.type}\` · \`${r.status}\` · ${r.areas.map((a) => `\`${a}\``).join(" ")}` +
+      Object.entries(r.axes ?? {}).map(([k, v]) => ` · ${k} \`${v}\``).join("") +
       (r.priority ? ` · **${r.priority}**` : "") +
       (current.some((c) => c.task === r.id) ? " · **current**" : "") +
       (r.source && r.source.system !== "local"
@@ -89,6 +90,12 @@ function showOne(r) {
   const summary = summaryOf(r, byId, links);
   const ledeFile = summary ? proseFileOf(r, byId, links) : undefined;
   if (summary) out.push("", `> ${summary}`);
+
+  for (const [name, field] of Object.entries(projectFields)) {
+    if (r[name] === undefined) continue;
+    out.push("", `## ${name[0].toUpperCase()}${name.slice(1)}`, "");
+    out.push(...(field.list ? r[name].map((v) => `- ${v}`) : [r[name]]));
+  }
 
   // Which current main task this belongs to, if any — the context a bare id lacks.
   const under = current.find((c) => c.task !== r.id && treeOf(c.task, byId).some((t) => t.doc.id === r.id));
@@ -200,8 +207,8 @@ function table(rows) {
   if (!rows.length) return "(no matches)";
   // `at` is a column now, not just a sort key: the list is ordered by it, and an
   // order the reader cannot see reads as no order at all.
-  const cols = ["id", "at", "type", "status", "priority", "areas", "title"];
-  const val = (r, c) => (c === "areas" ? r.areas.join(",") : r[c]);
+  const cols = ["id", "at", "type", "status", "priority", "areas", ...Object.keys(projectAxes), "title"];
+  const val = (r, c) => (c === "areas" ? r.areas.join(",") : c in projectAxes ? r.axes?.[c] : r[c]);
   const w = cols.map((c) => Math.max(c.length, ...rows.map((r) => String(val(r, c) ?? "").length)));
   const line = (cells) => cells.map((c, i) => String(c ?? "").padEnd(w[i])).join("  ");
 
@@ -261,6 +268,15 @@ let rows = [...byId.values()];
 if (type) rows = rows.filter((r) => r.type === type);
 if (area && area !== true) rows = rows.filter((r) => r.areas.includes(area));
 if (status && status !== true) rows = rows.filter((r) => r.status === status);
+for (const [name, axis] of Object.entries(projectAxes)) {
+  const value = arg(name);
+  if (value === undefined) continue;
+  if (value === true || !(value in axis.values)) {
+    console.error(`--${name} must be one of: ${Object.keys(axis.values).join(", ")}`);
+    process.exit(1);
+  }
+  rows = rows.filter((r) => r.axes?.[name] === value);
+}
 if (on && on !== true) {
   const linked = new Set(links.filter((l) => l.to === on || l.from === on).flatMap((l) => [l.from, l.to]));
   linked.delete(on);
