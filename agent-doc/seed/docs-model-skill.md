@@ -219,6 +219,11 @@ the tree's `Last worked` in the header, and shows a short age on each task
 (`today`, `2d ago`, or the date when older than a month). Finished tasks stay
 hidden unless `--all`.
 
+**Work that has an order.** A project may mark one of its task fields
+`"orders": true` in `agent-doc.json`. Siblings that carry it are then listed by
+its value, lowest first and shown as `#2`, and the rest follow in the order
+above. Set it with `npm run docs:set -- <id> --<field> <n>`.
+
 **File subtasks with `--parent <main task>`**, not `--on`: `--on` writes
 `relates_to`, which the tree does not follow. `docs:new` lists the current tasks
 when it files a task with no parent, for exactly this reason.

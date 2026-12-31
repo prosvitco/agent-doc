@@ -12,14 +12,16 @@
 //
 // Main tasks are ordered newest-first by computed "last worked" time (commits naming
 // an id, annotating notes, or filed date; ties keep registry order), and siblings
-// inside each tree are ordered by their own subtree's last-worked time.
+// inside each tree are ordered by their own subtree's last-worked time. A project
+// that marks a field `orders: true` has siblings listed by that field first, with
+// its value shown; those without it follow.
 //
 // A main task whose whole tree is landed or parked is COMPLETE, and the listing
 // asks whether to take it off (a terminal asks; an agent is shown the question and
 // the command, and relays it). `docs:set --status` asks the same when a status
 // change is what completed it.
 
-import { FINISHED, MAX_CURRENT, childIndex, clip, compareActivity, formatAge, lastNote, lastWorked, linkedTo, offerRemoval, readCurrent, tally, treeOf, writeCurrent } from "./docs-current.mjs";
+import { FINISHED, MAX_CURRENT, ORDER_FIELD, childIndex, clip, compareActivity, formatAge, lastNote, lastWorked, linkedTo, offerRemoval, readCurrent, tally, treeOf, writeCurrent } from "./docs-current.mjs";
 import { load, resolveOrExit, today } from "./docs-lib.mjs";
 import { priorities } from "./docs-taxonomy.mjs";
 
@@ -80,8 +82,8 @@ const rels = flags.has("--related") ? ["implements", "blocked_on", "relates_to"]
 const worked = lastWorked(byId, links);
 const index = childIndex(byId, worked.subtree);
 const ageOf = (doc) => formatAge(worked.subtree.get(doc.id)).padEnd(10);
-const line = (indent, doc, extra = "") =>
-  clip(`${" ".repeat(indent)}${doc.id}  ${doc.status.padEnd(11)} ${(doc.priority ?? "").padEnd(6)} ${ageOf(doc)} ${doc.title}${extra}`, width);
+const line = (indent, doc, extra = "", step = "") =>
+  clip(`${" ".repeat(indent)}${step}${doc.id}  ${doc.status.padEnd(11)} ${(doc.priority ?? "").padEnd(6)} ${ageOf(doc)} ${doc.title}${extra}`, width);
 const noteLine = (indent, note, on) =>
   clip(`${" ".repeat(indent)}· ${note.at} ${note.kind ?? "note"}${on ? ` (${on.id})` : ""}: ${note.title}`, width);
 
@@ -119,10 +121,13 @@ ordered.forEach(({ row, lw }, i) => {
   // question as for the main task, one level down, where it is easiest to lose.
   const kids = new Map();
   for (const { doc } of tree) if (doc.type === "task" && doc.parent_id) kids.set(doc.parent_id, [...(kids.get(doc.parent_id) ?? []), doc]);
+  // A step column only in a tree where some task has one, so other listings read as before.
+  const stepped = tree.some(({ doc }) => doc[ORDER_FIELD] !== undefined);
+  const stepOf = (doc) => (stepped ? (doc[ORDER_FIELD] === undefined ? "" : `#${doc[ORDER_FIELD]}`).padEnd(5) : "");
   let hidden = 0;
   for (const { doc, depth } of tree) {
     if (!all && FINISHED.has(doc.status)) { hidden++; continue; }
-    console.log(line(3 * depth, doc));
+    console.log(line(3 * depth, doc, "", stepOf(doc)));
     const sub = kids.get(doc.id) ?? [];
     if (doc.type === "task" && !FINISHED.has(doc.status) && sub.length && sub.every((k) => FINISHED.has(k.status))) {
       console.log(clip(`${" ".repeat(3 * depth + 2)}↳ all ${sub.length} subtask(s) are done and this one is still ${doc.status} — is it done?  docs:set -- ${doc.id} --status landed`, width));

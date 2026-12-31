@@ -84,6 +84,8 @@ Without one the kit reads its own folder, as it did before the file existed.
 - `fields` is optional: fields of the project's own on a document, with
   `describes`, `types`, `required`, and `list: true` for a repeatable one.
   Both become flags of `docs:new` and `docs:set`; an axis also filters `docs:show`.
+  `orders: true` on one field makes `docs:now` list a tree's siblings by it,
+  lowest first, numbers as numbers.
 
 `docs:new … --prose-from <file>` and `docs:set <id> --prose-from <file>` file a
 document's prose at `reports/<type>/<id>/index.md`; for a type that carries no

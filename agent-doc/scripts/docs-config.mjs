@@ -14,7 +14,8 @@
 //       "stage": { "values": { "atoms": "…" }, "types": ["task"], "required": ["task"] } },
 //     "fields": {                              // optional: fields a document may carry
 //       "goal":    { "describes": "…", "types": ["task"], "required": ["task"] },
-//       "success": { "describes": "…", "types": ["task"], "list": true } },
+//       "success": { "describes": "…", "types": ["task"], "list": true },
+//       "step":    { "describes": "…", "types": ["task"], "orders": true } },  // docs:now lists siblings by it
 //     "types": {                               // optional: types the kit does not have
 //       "ticket": { "heading": "Tickets", "blurb": "…", "status": { "open": "…", "done": "…" } }
 //     }
@@ -33,7 +34,7 @@ export const CONFIG_NAME = "agent-doc.json";
 
 const KEYS = new Set(["data", "areas", "types", "axes", "fields"]);
 const AXIS_KEYS = new Set(["values", "types", "required"]);
-const FIELD_KEYS = new Set(["describes", "types", "required", "list"]);
+const FIELD_KEYS = new Set(["describes", "types", "required", "list", "orders"]);
 // An axis or field is a `--flag` of docs:new and docs:set, so it cannot take a name they or a document already use.
 const RESERVED = new Set([
   "id", "type", "title", "status", "priority", "source", "at", "kind", "entries", "parent_id", "areas", "axes",
@@ -76,6 +77,9 @@ function read(file) {
     }
   }
   for (const name of Object.keys(json.fields ?? {})) if (name in (json.axes ?? {})) bad.push(`'${name}' is both an axis and a field`);
+  const ordering = Object.entries(json.fields ?? {}).filter(([, spec]) => spec?.orders);
+  if (ordering.length > 1) bad.push(`only one field may set 'orders' (${ordering.map(([name]) => name).join(", ")})`);
+  if (ordering.some(([, spec]) => spec.list)) bad.push("the field that sets 'orders' holds one value, so it cannot be a 'list'");
   if (bad.length) throw new Error(`${file}:\n  ${bad.join("\n  ")}`);
   const root = dirname(file);
   return { file, root, data: resolve(root, json.data), areas, types: json.types ?? {}, axes: json.axes ?? {}, fields: json.fields ?? {} };

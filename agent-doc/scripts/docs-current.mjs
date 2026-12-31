@@ -35,7 +35,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { priorities } from "./docs-taxonomy.mjs";
+import { priorities, projectFields } from "./docs-taxonomy.mjs";
 import { DATA, ROOT } from "./docs-id.mjs";
 
 export const CURRENT_FILE = join(DATA, "current.jsonl");
@@ -215,7 +215,17 @@ export function lastWorked(byId, links, { cwd = ROOT } = {}) {
 
 const prank = (d) => priorities[d.priority]?.rank ?? 99;
 
-/** parent id → its children, ordered (by subtree last-worked newest first when provided). */
+/** The field a project marks with `orders: true` (agent-doc.json), or undefined. */
+export const ORDER_FIELD = Object.keys(projectFields).find((name) => projectFields[name].orders);
+
+/** By the order field, numbers as numbers; a document without it after every one with it. */
+function byOrder(a, b) {
+  const [x, y] = [a[ORDER_FIELD], b[ORDER_FIELD]];
+  if (x === undefined || y === undefined) return (x === undefined) - (y === undefined);
+  return String(x).localeCompare(String(y), undefined, { numeric: true });
+}
+
+/** parent id → its children, ordered: by the order field first, then by subtree last-worked newest first when provided. */
 export function childIndex(byId, subtreeWorked) {
   const index = new Map();
   for (const d of byId.values()) {
@@ -225,12 +235,14 @@ export function childIndex(byId, subtreeWorked) {
   }
   const order = subtreeWorked
     ? (a, b) =>
+        byOrder(a, b) ||
         compareActivity(subtreeWorked.get(b.id), subtreeWorked.get(a.id)) ||
         (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) ||
         prank(a) - prank(b) ||
         String(b.at).localeCompare(String(a.at)) ||
         a.id.localeCompare(b.id)
     : (a, b) =>
+        byOrder(a, b) ||
         (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) ||
         prank(a) - prank(b) ||
         String(a.at).localeCompare(String(b.at)) ||

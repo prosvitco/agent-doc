@@ -443,3 +443,30 @@ test("cancelled and superseded are task statuses that count as finished, and par
     assert.match(p.run("vocab").out, /cancelled/);
   } finally { p.done(); }
 });
+
+test("a field marked `orders` lists siblings by its value, numbers as numbers, and shows it", () => {
+  const p = project();
+  try {
+    const main = p.file("task", "Main");
+    const later = p.file("task", "Tenth", "--parent", main);
+    const free = p.file("task", "No step", "--parent", main);
+    const second = p.file("task", "Second", "--parent", main);
+    const first = p.file("task", "First", "--parent", main);
+    p.run("now", "add", main);
+    assert.doesNotMatch(p.run("now").out, /#\d/);
+
+    const config = (fields) => writeFileSync(join(p.root, "agent-doc.json"), JSON.stringify({ data: "docs", areas: { core: "everything" }, fields }));
+    config({ step: { describes: "its place", types: ["task"], orders: true } });
+    for (const [id, step] of [[later, "10"], [second, "2"], [first, "1"]]) assert.equal(p.run("set", id, "--step", step).code, 0);
+
+    const out = p.run("now").out;
+    const at = [first, second, later, free].map((id) => out.indexOf(`${id}  `));
+    assert.deepEqual(at, [...at].sort((a, b) => a - b), out);
+    assert.match(out, new RegExp(`#2\\s+${second}`));
+
+    config({ step: { describes: "a", orders: true }, rank: { describes: "b", orders: true } });
+    const refused = p.run("now");
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.out, /only one field may set 'orders'/);
+  } finally { p.done(); }
+});
